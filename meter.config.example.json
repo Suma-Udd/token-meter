@@ -1,0 +1,27 @@
+{
+  "ui": {
+    "port": 8125,
+    "host": "127.0.0.1",
+    "title": "Live Tokens"
+  },
+
+  "upstream": {
+    "url": "https://api.deepseek.com"
+  },
+
+  "pricing": {
+    "inputMiss": 0.28,
+    "inputCached": 0.028,
+    "output": 0.42
+  },
+
+  "balance": {
+    "path": "/user/balance",
+    "apiKeyEnv": "TOKEN_METER_API_KEY"
+  },
+
+  "agents": [
+    { "id": "coder",  "label": "Coding agent",   "short": "CO", "color": "#0a84ff", "port": 8123 },
+    { "id": "writer", "label": "Research agent", "short": "RE", "color": "#ff9f0a", "port": 8124 }
+  ]
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Token Meter
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Change this to wherever you cloned the repo.
+WorkingDirectory=%h/token-meter
+ExecStart=/usr/bin/node %h/token-meter/meter.js
+Restart=always
+RestartSec=2
+
+# Optional. Only needed if you want the account balance tile.
+# Environment=TOKEN_METER_API_KEY=your-key-here
+
+[Install]
+WantedBy=default.target

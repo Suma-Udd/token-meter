@@ -1,0 +1,32 @@
+{
+  "name": "token-meter",
+  "version": "1.0.0",
+  "description": "A live token counter for any OpenAI-compatible API. One file, no dependencies.",
+  "main": "meter.js",
+  "bin": { "token-meter": "meter.js" },
+  "scripts": {
+    "setup": "node setup.js",
+    "start": "node meter.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "keywords": [
+    "tokens",
+    "llm",
+    "usage",
+    "cost",
+    "proxy",
+    "openai-compatible",
+    "dashboard"
+  ],
+  "files": [
+    "meter.js",
+    "setup.js",
+    "ui/",
+    "meter.config.example.json",
+    "install/",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE"
+  ]
+}

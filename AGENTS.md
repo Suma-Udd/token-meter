@@ -1,0 +1,176 @@
+# AGENTS.md
+
+Instructions for a coding agent setting up Token Meter on a user's machine.
+
+If you are a human, this is still readable. It is the same setup the README describes, written as a checklist instead of prose.
+
+## What this repo is
+
+A metering proxy plus a live screen. It sits between the user's AI agents and any OpenAI-compatible API, counts tokens per agent per day, and serves a dashboard.
+
+Two files matter: `meter.js` is the whole server, `ui/index.html` is the whole screen. No dependencies, no build step. Node 18 or newer.
+
+## Rules
+
+Follow these. They are here because getting them wrong is either annoying or unsafe.
+
+1. **Never move, print, or copy the user's API key.** The meter does not need it. Chat traffic carries the caller's own `Authorization` header straight through.
+2. **Never set `ui.host` to `0.0.0.0` unless the user asks for it.** That puts the screen and its reset button on the local network with no password. If they ask, say plainly what it means once, then do it.
+3. **Never commit `meter.config.json` or anything in `data/`.** Both are gitignored. They hold the user's own settings and usage numbers.
+4. **Do not add dependencies.** Zero dependencies is a feature of this project. If you think you need a package, you do not.
+5. **Change the base URL, nothing else.** When you edit the user's agent config, the API key, the model, and every other setting stay exactly as they were.
+6. **Verify with a real request before you claim it works.** A running process is not proof. A number that moved is.
+
+## Setup
+
+### Step 1. Check the environment
+
+```bash
+node --version
+```
+
+Needs to be 18 or higher. If it is missing or older, stop and tell the user to install Node, then continue.
+
+### Step 2. Find out what the user is actually running
+
+Do not guess. Look.
+
+Find their agent's configuration and read it. Common places:
+
+- environment variables: `OPENAI_BASE_URL`, `OPENAI_API_BASE`, `ANTHROPIC_BASE_URL`, anything ending in `_BASE_URL`
+- `~/.config/<tool>/`, `~/.<tool>/`, `~/.<tool>rc`, `config.yaml`, `config.json`, `settings.json`
+- a `.env` in the project they are working in
+- the code itself, if they call an SDK directly: look for `base_url`, `baseURL`, `api_base`, `endpoint`
+
+You are looking for two things:
+
+- **the provider base URL**, for example `https://api.deepseek.com` or `https://api.openai.com/v1`
+- **how many separate agents** the user wants counted separately
+
+Ask the user only what you genuinely could not find.
+
+### Step 3. Write the config
+
+Either run `node setup.js` interactively, or write `meter.config.json` directly, which is usually cleaner when you already know the answers. Base it on `meter.config.example.json`.
+
+```json
+{
+  "ui":       { "port": 8125, "host": "127.0.0.1", "title": "Live Tokens" },
+  "upstream": { "url": "<the provider base URL you found>" },
+  "pricing":  { "inputMiss": 0.28, "inputCached": 0.028, "output": 0.42 },
+  "balance":  { "path": "/user/balance", "apiKeyEnv": "TOKEN_METER_API_KEY" },
+  "agents": [
+    { "id": "coder", "label": "Coding agent", "short": "CO", "color": "#0a84ff", "port": 8123 }
+  ]
+}
+```
+
+Rules for this file:
+
+- One agent entry per agent. Every `id` unique, every `port` unique, and none of them equal to `ui.port`.
+- `pricing` is dollars per **one million** tokens, for the model the user actually runs. Look it up rather than leaving the default in. It only affects the cost display, but a wrong number here is worse than an honest guess.
+- Set `"balance": null` unless the provider has a balance endpoint you are confident about. A broken balance tile just shows a dash, but there is no reason to ship one.
+- Leave `ui.host` at `127.0.0.1`.
+
+### Step 4. Start it
+
+```bash
+node meter.js
+```
+
+Startup prints one line per listener. Read them, then confirm the screen answers:
+
+```bash
+curl -s http://127.0.0.1:8125/api/config
+```
+
+You should get JSON listing the agents you configured. If the port was taken, the meter says so and exits. Pick another port and update the config.
+
+### Step 5. Point the agent at the meter
+
+Edit the config you found in step 2. Replace the provider URL with the agent's meter port:
+
+```
+https://api.deepseek.com     ->     http://127.0.0.1:8123
+```
+
+One agent per port. If there are two agents, each gets its own.
+
+Leave the key alone. Leave the model alone. Restart whatever needs restarting for the change to take effect, and say which process you restarted.
+
+### Step 6. Prove it works
+
+Send a real chat request through the meter port:
+
+```bash
+curl -s http://127.0.0.1:8123/chat/completions \
+  -H "Authorization: Bearer $YOUR_EXISTING_KEY_VAR" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"<a model the user has access to>","messages":[{"role":"user","content":"say hi"}]}' \
+  | head -c 400
+```
+
+Use a key variable that already exists in the user's environment. Do not paste a literal key into a command.
+
+Then check that it was counted:
+
+```bash
+curl -s http://127.0.0.1:8125/api/tokens
+```
+
+`today.tokens` must be greater than zero, and `today.byAgent.<id>.tokens` must be greater than zero for the agent you tested. If the request succeeded but the count is still zero, the traffic did not go through the meter. Go back to step 5.
+
+Only after this passes: tell the user the URL, `http://localhost:8125`.
+
+## What you have to build yourself
+
+The repo deliberately ships nothing machine-specific. These are the pieces that depend on the user's setup, and they are your job:
+
+**A background service.** The repo has `install/token-meter.service` as a systemd user unit template, and the paths in it are placeholders. On Linux, copy it to `~/.config/systemd/user/`, fix `WorkingDirectory` and `ExecStart` to the real clone path, then `systemctl --user daemon-reload && systemctl --user enable --now token-meter` and `loginctl enable-linger "$USER"`. On macOS, write a launchd plist in `~/Library/LaunchAgents/`. On Windows, create a shortcut to `node meter.js` in `shell:startup`, or register a scheduled task at logon. Pick the one that matches the machine and actually create the file.
+
+**The edit to the user's own agent config.** Every tool names the setting differently. You read their config in step 2, so you know where it goes.
+
+**A pricing block for their model.** The defaults are a guess from the setup wizard. Replace them with real numbers.
+
+**Anything about exposing the screen.** If they want it on a phone, that is `ui.host` plus their firewall plus their local IP, and the security note in the README applies.
+
+Do not invent extra features. The project is small on purpose.
+
+## Diagnosing
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| `port is already in use` | Another process holds it. | Change the port in `meter.config.json`. |
+| Agent works, count stays at zero. | Traffic is bypassing the meter. | The base URL did not change, or the process was not restarted. Recheck step 5. |
+| Meter logs the request, screen shows nothing. | Browser is on a stale page. | Hard reload `http://localhost:8125`. |
+| Non-streamed requests count, streamed ones do not. | Provider stripped `stream_options.include_usage`. | Nothing to fix in this repo. Tell the user their provider does not report streamed usage. |
+| Balance tile shows a dash. | No key in the env var, or an unrecognised response shape. | Set the env var, or set `"balance": null`. |
+| `404 not found` from a meter port | You hit the screen path on a proxy port, or the reverse. | Screen is `ui.port`. Agent traffic is an agent port. |
+| Upstream 502 in the log | The meter reached the provider and the provider failed. | Not a meter bug. Check the provider and the key. |
+
+## Endpoint reference
+
+Served on `ui.port`:
+
+| Method | Path | Returns |
+| --- | --- | --- |
+| GET | `/` | The dashboard. |
+| GET | `/api/config` | Title, agent list with colours, whether a balance is configured. |
+| GET | `/api/tokens` | Current session and today totals, in-flight turn, tokens per minute, balance. |
+| GET | `/api/tokens/history?days=N` | Per day rows plus a summary. Omit `days` or pass `all` for everything. |
+| GET | `/api/tokens/stream` | SSE feed. Events: `hello`, `tick`, `reconcile`, `reset`, `dayroll`, `heartbeat`. |
+| POST | `/api/tokens/reset` | Zeroes today and the session. Destructive, and there is no undo. |
+
+Each agent port also answers `/meter/state`, `/meter/history`, `/meter/stream` and `POST /meter/reset`. Everything else on an agent port is proxied upstream.
+
+## Reporting back
+
+When you are done, tell the user, in a few lines:
+
+- the screen URL
+- which of their config files you edited, and the exact line you changed
+- which port maps to which agent
+- how it is set to start on boot, or that it is not
+- the result of the step 6 verification, with the actual number you saw
+
+If something is still broken, say which step failed and what the output was. Do not describe the setup as finished when the count never moved.

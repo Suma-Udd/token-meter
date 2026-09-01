@@ -1,0 +1,708 @@
+#!/usr/bin/env node
+'use strict';
+/* ============================================================
+   Token Meter
+
+   A metering proxy that sits between your AI agents and any
+   OpenAI-compatible API, plus a live screen that shows what
+   they are burning.
+
+   For every agent in meter.config.json it opens a local port.
+   Point that agent's base URL at the port instead of at the
+   provider. The meter forwards the request untouched, including
+   the caller's own Authorization header, so it never needs to
+   hold your key. For streamed chat calls it merges
+   stream_options.include_usage, tees the SSE stream, grows a
+   live token estimate from the text deltas, then locks in the
+   exact official usage chunk and reconciles the difference.
+
+   Daily totals persist to data/usage-YYYY-MM-DD.json, so a
+   restart keeps the day's running total. At midnight the day
+   rolls, yesterday becomes history, and every open screen drops
+   to zero together.
+
+   Zero dependencies. Node 18 or newer.
+   ============================================================ */
+
+const http  = require('http');
+const https = require('https');
+const fs    = require('fs');
+const path  = require('path');
+
+const ROOT = __dirname;
+
+/* ---------- config ---------- */
+
+const PALETTE = ['#0a84ff', '#ff9f0a', '#30d158', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#5e5ce6'];
+
+const DEFAULTS = {
+  ui: {
+    port: 8125,
+    host: '127.0.0.1',
+    title: 'Live Tokens',
+  },
+  upstream: {
+    url: 'https://api.deepseek.com',
+  },
+  // Dollars per one million tokens, the unit every provider quotes.
+  pricing: {
+    inputMiss:   0.14,
+    inputCached: 0.028,
+    output:      0.28,
+  },
+  // Optional account balance tile. Set to null to hide it.
+  balance: {
+    path: '/user/balance',
+    apiKeyEnv: 'TOKEN_METER_API_KEY',
+  },
+  agents: [
+    { id: 'agent-a', label: 'Agent A', short: 'A', color: '#0a84ff', port: 8123 },
+    { id: 'agent-b', label: 'Agent B', short: 'B', color: '#ff9f0a', port: 8124 },
+  ],
+};
+
+function deepMerge(base, over) {
+  if (over === undefined) return base;
+  if (!over || typeof over !== 'object' || Array.isArray(over)) return over;
+  const out = Object.assign({}, base);
+  for (const k of Object.keys(over)) {
+    out[k] = (base && typeof base[k] === 'object' && base[k] !== null && !Array.isArray(base[k]))
+      ? deepMerge(base[k], over[k])
+      : over[k];
+  }
+  return out;
+}
+
+function die(msg) {
+  console.error('[meter] ' + msg);
+  process.exit(1);
+}
+
+function loadConfig() {
+  const file = process.env.TOKEN_METER_CONFIG || path.join(ROOT, 'meter.config.json');
+  let user = {};
+  if (fs.existsSync(file)) {
+    try {
+      user = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (e) {
+      die(file + ' is not valid JSON: ' + e.message);
+    }
+  } else {
+    console.log('[meter] no meter.config.json found, running on defaults.');
+    console.log('[meter] copy meter.config.example.json to meter.config.json to change that.');
+  }
+  const cfg = deepMerge(DEFAULTS, user);
+
+  if (!Array.isArray(cfg.agents) || !cfg.agents.length) die('config needs at least one entry in "agents".');
+
+  const seenId = new Set(), seenPort = new Set();
+  cfg.agents = cfg.agents.map((a, i) => {
+    const id = String(a.id || ('agent-' + (i + 1))).trim();
+    if (!id) die('agent ' + i + ' has an empty id.');
+    if (seenId.has(id)) die('duplicate agent id "' + id + '".');
+    seenId.add(id);
+    const port = Number(a.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) die('agent "' + id + '" needs a valid "port".');
+    if (seenPort.has(port)) die('two agents both want port ' + port + '.');
+    seenPort.add(port);
+    return {
+      id, port,
+      label: a.label || id,
+      short: a.short || id.slice(0, 2).toUpperCase(),
+      color: a.color || PALETTE[i % PALETTE.length],
+    };
+  });
+  if (seenPort.has(Number(cfg.ui.port))) die('the ui port ' + cfg.ui.port + ' is also used by an agent.');
+
+  let u;
+  try { u = new URL(cfg.upstream.url); }
+  catch (e) { die('upstream.url is not a valid URL: ' + cfg.upstream.url); }
+  cfg.upstream.parsed = {
+    protocol: u.protocol,
+    hostname: u.hostname,
+    port: u.port ? Number(u.port) : (u.protocol === 'https:' ? 443 : 80),
+    // A base URL may carry a prefix, for example http://localhost:11434/v1
+    prefix: u.pathname.replace(/\/+$/, ''),
+  };
+  return cfg;
+}
+
+const CFG    = loadConfig();
+const AGENTS = CFG.agents;
+const IDS    = AGENTS.map((a) => a.id);
+const UP     = CFG.upstream.parsed;
+
+// Dollars per single token.
+const PRICE = {
+  miss: (CFG.pricing.inputMiss   || 0) / 1e6,
+  hit:  (CFG.pricing.inputCached || 0) / 1e6,
+  out:  (CFG.pricing.output      || 0) / 1e6,
+};
+
+// Live estimate factor, roughly 0.3 tokens per streamed character. The final
+// number is never this estimate, it is the official usage, so the factor only
+// affects the cosmetic grow and the reconcile delta shown for about a second.
+const EST_PER_CHAR = 0.3;
+
+const DATA_DIR = path.join(ROOT, 'data');
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* already there */ }
+
+/* ---------- state ---------- */
+
+function todayStr() { return new Date().toISOString().slice(0, 10); }
+
+function blankTotals() {
+  const byAgent = {};
+  for (const id of IDS) byAgent[id] = { tokens: 0, cost: 0, requests: 0 };
+  return { tokens: 0, cost: 0, requests: 0, byAgent };
+}
+
+const state = {
+  session:       blankTotals(),
+  today:         blankTotals(),
+  todayDate:     todayStr(),
+  inFlight:      null,   // { agent, model, estTokens } while a turn streams
+  lastReconcile: null,   // { agent, sign, delta, official, ts }
+  rateWindow:    [],     // [{ t, tokens }] finalized turns, for tokens per minute
+};
+
+/* ---------- persistence ---------- */
+
+function dayFile(d) { return path.join(DATA_DIR, 'usage-' + (d || state.todayDate) + '.json'); }
+
+function loadToday() {
+  try {
+    const j = JSON.parse(fs.readFileSync(dayFile(), 'utf8'));
+    if (j && j.totals && j.date === state.todayDate) {
+      const t = blankTotals();
+      t.tokens   = j.totals.tokens   || 0;
+      t.cost     = j.totals.cost     || 0;
+      t.requests = j.totals.requests || 0;
+      // Only agents still named in the config are carried forward, so renaming
+      // one does not resurrect a ghost series on the chart.
+      for (const id of IDS) {
+        const a = j.totals.byAgent && j.totals.byAgent[id];
+        if (a) t.byAgent[id] = { tokens: a.tokens || 0, cost: a.cost || 0, requests: a.requests || 0 };
+      }
+      state.today = t;
+    }
+  } catch (e) { /* no file yet, start fresh */ }
+}
+
+function persist() {
+  try {
+    fs.writeFileSync(dayFile(),
+      JSON.stringify({ date: state.todayDate, totals: state.today, updated: Date.now() }, null, 2));
+  } catch (e) { console.error('[meter] persist failed: ' + e.message); }
+}
+
+function rollIfNewDay() {
+  const d = todayStr();
+  if (d === state.todayDate) return;
+  // Midnight. Yesterday's file is already on disk and becomes history. The
+  // live screen is a today screen, so both counters go back to zero.
+  state.todayDate     = d;
+  state.today         = blankTotals();
+  state.session       = blankTotals();
+  state.rateWindow    = [];
+  state.inFlight      = null;
+  state.lastReconcile = null;
+  histCache = { ts: 0, days: null };
+  persist();
+  console.log('[meter] ' + new Date().toISOString() + ' day rolled to ' + d + ', counters zeroed');
+  try { broadcast('dayroll', meterState()); } catch (e) { /* no clients yet */ }
+}
+
+/* ---------- daily history ---------- */
+
+let histCache = { ts: 0, days: null };
+
+function dayRow(date, t) {
+  const byAgent = {};
+  for (const id of IDS) {
+    const a = t && t.byAgent && t.byAgent[id];
+    byAgent[id] = { tokens: (a && a.tokens) || 0, cost: (a && a.cost) || 0 };
+  }
+  return {
+    date,
+    tokens:   (t && t.tokens)   || 0,
+    cost:     (t && t.cost)     || 0,
+    requests: (t && t.requests) || 0,
+    byAgent,
+  };
+}
+
+// A scan of the day files only. Today is layered on live afterwards, so the
+// cache never makes the current day look stale.
+function scanHistoryFiles() {
+  if (histCache.days && Date.now() - histCache.ts < 20000) return histCache.days;
+  const out = [];
+  let files = [];
+  try { files = fs.readdirSync(DATA_DIR); } catch (e) { files = []; }
+  for (const f of files) {
+    const m = /^usage-(\d{4}-\d{2}-\d{2})\.json$/.exec(f);
+    if (!m) continue;
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(DATA_DIR, f), 'utf8'));
+      out.push(dayRow(m[1], j && j.totals));
+    } catch (e) { /* skip an unreadable or half written file */ }
+  }
+  out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  histCache = { ts: Date.now(), days: out };
+  return out;
+}
+
+function history(limitDays) {
+  const days = scanHistoryFiles().slice();
+  const live = dayRow(state.todayDate, state.today);
+  const i = days.findIndex((d) => d.date === state.todayDate);
+  if (i >= 0) days[i] = live; else days.push(live);
+  days.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+  const n = Number(limitDays);
+  const windowed = (Number.isFinite(n) && n > 0) ? days.slice(-Math.floor(n)) : days;
+
+  const sum = (arr, k) => arr.reduce((s, d) => s + d[k], 0);
+  const active = windowed.filter((d) => d.tokens > 0);
+  let peak = null;
+  for (const d of windowed) if (!peak || d.tokens > peak.tokens) peak = d;
+
+  const byAgent = {};
+  for (const id of IDS) byAgent[id] = windowed.reduce((s, d) => s + d.byAgent[id].tokens, 0);
+
+  const idx = days.findIndex((d) => d.date === state.todayDate);
+  const yesterday = idx > 0 ? days[idx - 1] : null;
+
+  return {
+    todayDate: state.todayDate,
+    days: windowed,
+    totalDays: days.length,
+    firstDate: days.length ? days[0].date : null,
+    summary: {
+      tokens:     sum(windowed, 'tokens'),
+      cost:       sum(windowed, 'cost'),
+      requests:   sum(windowed, 'requests'),
+      byAgent,
+      avgPerDay:  windowed.length ? sum(windowed, 'tokens') / windowed.length : 0,
+      avgActive:  active.length ? sum(active, 'tokens') / active.length : 0,
+      activeDays: active.length,
+      peak,
+    },
+    today: dayRow(state.todayDate, state.today),
+    yesterday,
+  };
+}
+
+/* ---------- SSE fan out ---------- */
+
+const clients = new Set();
+
+function broadcast(event, data) {
+  const payload = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
+  for (const res of clients) { try { res.write(payload); } catch (e) { clients.delete(res); } }
+}
+
+/* ---------- token accounting ---------- */
+
+function addUsage(tag, usage) {
+  const prompt     = usage.prompt_tokens     || 0;
+  const completion = usage.completion_tokens || 0;
+  const total      = usage.total_tokens || (prompt + completion);
+  // Providers report cached prompt tokens under two different names.
+  let cacheHit = usage.prompt_cache_hit_tokens;
+  if (cacheHit == null && usage.prompt_tokens_details) cacheHit = usage.prompt_tokens_details.cached_tokens;
+  cacheHit = cacheHit || 0;
+  const inputMiss = Math.max(0, prompt - cacheHit);
+  const cost = inputMiss * PRICE.miss + cacheHit * PRICE.hit + completion * PRICE.out;
+
+  for (const bucket of [state.session, state.today]) {
+    bucket.tokens += total; bucket.cost += cost; bucket.requests += 1;
+    const a = bucket.byAgent[tag];
+    if (a) { a.tokens += total; a.cost += cost; a.requests += 1; }
+  }
+  state.rateWindow.push({ t: Date.now(), tokens: total });
+  return { prompt, completion, total, cacheHit, cost };
+}
+
+function tokensPerMin() {
+  const cut = Date.now() - 60000;
+  state.rateWindow = state.rateWindow.filter((e) => e.t >= cut);
+  return state.rateWindow.reduce((s, e) => s + e.tokens, 0);
+}
+
+/* ---------- SSE stream parsing, one data line at a time ---------- */
+
+function parseSSELine(line, turn) {
+  if (!line || line[0] === ':') return;              // comment or keepalive
+  if (line.slice(0, 5) !== 'data:') return;
+  const data = line.slice(5).trim();
+  if (!data || data === '[DONE]') return;
+  let obj;
+  try { obj = JSON.parse(data); } catch (e) { return; }
+
+  if (obj.usage) turn.usage = obj.usage;             // the final usage chunk
+
+  const ch = obj.choices && obj.choices[0];
+  if (ch && ch.delta) {
+    const d = ch.delta;
+    let add = '';
+    if (typeof d.content === 'string')           add += d.content;
+    if (typeof d.reasoning_content === 'string') add += d.reasoning_content;
+    if (Array.isArray(d.tool_calls)) {
+      for (const tc of d.tool_calls) {
+        if (tc.function && typeof tc.function.arguments === 'string') add += tc.function.arguments;
+      }
+    }
+    if (add) {
+      turn.estChars += add.length;
+      turn.estTokens = Math.round(turn.estChars * EST_PER_CHAR);
+      if (state.inFlight) state.inFlight.estTokens = turn.estTokens;
+      broadcast('tick', { agent: turn.tag, estTokens: turn.estTokens, model: turn.model });
+    }
+  }
+}
+
+function finalizeStream(turn) {
+  if (turn.done) return;
+  turn.done = true;
+  state.inFlight = null;
+  if (turn.usage) {
+    const u = addUsage(turn.tag, turn.usage);
+    const diff = u.completion - turn.estTokens;
+    const sign = diff > 0 ? '+' : (diff < 0 ? '-' : '0');
+    state.lastReconcile = { agent: turn.tag, sign, delta: Math.abs(diff), official: u, ts: Date.now() };
+    broadcast('reconcile', {
+      agent: turn.tag, sign, delta: Math.abs(diff), official: u,
+      session: state.session, today: state.today, tokensPerMin: tokensPerMin(),
+    });
+    persist();
+    log(turn.tag, turn.model, u, diff);
+  } else {
+    // The stream finished without a usage chunk, so include_usage was absent or
+    // the provider stripped it. Clear the live estimate rather than leaving it
+    // stuck on the screen.
+    broadcast('reconcile', {
+      agent: turn.tag, sign: '0', delta: 0, official: null,
+      session: state.session, today: state.today, tokensPerMin: tokensPerMin(),
+    });
+  }
+}
+
+function finalizeNonStream(tag, model, bodyBuf) {
+  let usage = null;
+  try { usage = JSON.parse(bodyBuf.toString('utf8')).usage; } catch (e) { /* not JSON */ }
+  if (!usage) return;
+  const u = addUsage(tag, usage);
+  state.lastReconcile = { agent: tag, sign: '+', delta: u.completion, official: u, ts: Date.now() };
+  broadcast('reconcile', {
+    agent: tag, sign: '+', delta: u.completion, official: u, synthetic: true,
+    session: state.session, today: state.today, tokensPerMin: tokensPerMin(),
+  });
+  persist();
+  log(tag, model, u, null);
+}
+
+function log(tag, model, u, diff) {
+  const d = diff == null ? '' : ' diff=' + (diff >= 0 ? '+' : '') + diff;
+  console.log('[meter] ' + new Date().toISOString() + ' ' + tag + ' ' + (model || '?') +
+    ' prompt=' + u.prompt + ' completion=' + u.completion + ' total=' + u.total +
+    ' cacheHit=' + u.cacheHit + ' $' + u.cost.toFixed(6) + d);
+}
+
+/* ---------- proxy ---------- */
+
+// The upstream URL may carry a prefix, for example /v1. Some clients append
+// that prefix themselves and some do not, so accept both rather than sending
+// /v1/v1/chat/completions upstream.
+function upstreamPath(reqUrl) {
+  if (!UP.prefix) return reqUrl;
+  if (reqUrl === UP.prefix || reqUrl.indexOf(UP.prefix + '/') === 0) return reqUrl;
+  return UP.prefix + reqUrl;
+}
+
+function handleProxy(tag, req, res) {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c));
+  req.on('end', () => forward(tag, req, res, Buffer.concat(chunks)));
+  req.on('error', () => { try { res.destroy(); } catch (e) {} });
+}
+
+function forward(tag, req, res, body) {
+  rollIfNewDay();
+  const pathOnly = req.url.split('?')[0];
+  const isChat = req.method === 'POST' && /\/chat\/completions\/?$/.test(pathOnly);
+  let streaming = false, model = null;
+
+  if (isChat && body.length) {
+    try {
+      const j = JSON.parse(body.toString('utf8'));
+      model = j.model || null;
+      streaming = j.stream === true;
+      if (streaming) {
+        j.stream_options = Object.assign({}, j.stream_options, { include_usage: true });
+        body = Buffer.from(JSON.stringify(j));
+      }
+    } catch (e) { /* unparseable, forward it untouched */ }
+  }
+
+  const headers = Object.assign({}, req.headers);
+  delete headers['content-length'];
+  headers['host'] = UP.hostname + (UP.port === 443 || UP.port === 80 ? '' : ':' + UP.port);
+  if (isChat) headers['accept-encoding'] = 'identity';   // keep SSE and JSON parseable
+  if (body.length) headers['content-length'] = Buffer.byteLength(body);
+
+  const driver = UP.protocol === 'https:' ? https : http;
+  const ureq = driver.request({
+    hostname: UP.hostname,
+    port:     UP.port,
+    path:     upstreamPath(req.url),
+    method:   req.method,
+    headers,
+  }, (ures) => {
+    const outHeaders = Object.assign({}, ures.headers);
+    delete outHeaders['content-length'];
+    delete outHeaders['transfer-encoding'];
+    delete outHeaders['connection'];
+    res.writeHead(ures.statusCode || 502, outHeaders);
+
+    const ct = ures.headers['content-type'] || '';
+    const turn = { tag, model, estChars: 0, estTokens: 0, done: false };
+
+    if (isChat && streaming && /event-stream/.test(ct)) {
+      state.inFlight = { agent: tag, model, estTokens: 0 };
+      let buf = '';
+      ures.on('data', (chunk) => {
+        res.write(chunk);
+        buf += chunk.toString('utf8');
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          parseSSELine(buf.slice(0, idx).trim(), turn);
+          buf = buf.slice(idx + 1);
+        }
+      });
+      ures.on('end',   () => { if (buf) parseSSELine(buf.trim(), turn); res.end(); finalizeStream(turn); });
+      ures.on('error', () => { try { res.end(); } catch (e) {} finalizeStream(turn); });
+    } else if (isChat) {
+      const out = [];
+      ures.on('data',  (c) => { res.write(c); out.push(c); });
+      ures.on('end',   () => { res.end(); finalizeNonStream(tag, model, Buffer.concat(out)); });
+      ures.on('error', () => { try { res.end(); } catch (e) {} });
+    } else {
+      ures.pipe(res);
+    }
+  });
+
+  ureq.on('error', (e) => {
+    console.error('[meter] upstream error: ' + e.message);
+    try { res.writeHead(502, { 'content-type': 'application/json' }); } catch (_) {}
+    try { res.end(JSON.stringify({ error: { message: 'token meter upstream error: ' + e.message } })); } catch (_) {}
+  });
+  req.on('aborted', () => { try { ureq.destroy(); } catch (e) {} });
+
+  if (body.length) ureq.write(body);
+  ureq.end();
+}
+
+/* ---------- account balance, optional ---------- */
+
+let balCache = { ts: 0, data: null };
+
+function upstreamGet(reqPath, key) {
+  return new Promise((resolve, reject) => {
+    const driver = UP.protocol === 'https:' ? https : http;
+    const r = driver.request({
+      hostname: UP.hostname, port: UP.port, path: upstreamPath(reqPath), method: 'GET',
+      headers: { 'authorization': 'Bearer ' + key, 'accept': 'application/json' },
+    }, (resp) => {
+      let b = '';
+      resp.on('data', (c) => { b += c; });
+      resp.on('end', () => resolve(b));
+    });
+    r.on('error', reject);
+    r.setTimeout(6000, () => r.destroy(new Error('balance request timed out')));
+    r.end();
+  });
+}
+
+async function getBalance() {
+  if (!CFG.balance || !CFG.balance.path) return { balanceUsd: null };
+  if (balCache.data && Date.now() - balCache.ts < 60000) return balCache.data;
+  const key = process.env[CFG.balance.apiKeyEnv || 'TOKEN_METER_API_KEY'];
+  if (!key) return { balanceUsd: null, reason: 'no api key in the environment' };
+
+  let parsed = null;
+  try { parsed = JSON.parse(await upstreamGet(CFG.balance.path, key)); }
+  catch (e) { return { balanceUsd: null, reason: e.message }; }
+
+  // Providers do not agree on a balance shape, so try the common ones.
+  let balanceUsd = null, currency = null;
+  if (parsed && Array.isArray(parsed.balance_infos)) {
+    const usd = parsed.balance_infos.find((x) => x.currency === 'USD') || parsed.balance_infos[0];
+    if (usd) { balanceUsd = parseFloat(usd.total_balance); currency = usd.currency; }
+  } else if (parsed && typeof parsed.total_balance !== 'undefined') {
+    balanceUsd = parseFloat(parsed.total_balance);
+  } else if (parsed && typeof parsed.balance !== 'undefined') {
+    balanceUsd = parseFloat(parsed.balance);
+  } else if (parsed && parsed.data && typeof parsed.data.total_available !== 'undefined') {
+    balanceUsd = parseFloat(parsed.data.total_available);
+  }
+  if (!Number.isFinite(balanceUsd)) balanceUsd = null;
+
+  const data = { balanceUsd, currency };
+  balCache = { ts: Date.now(), data };
+  return data;
+}
+
+/* ---------- meter endpoints ---------- */
+
+function meterState() {
+  return {
+    session:       state.session,
+    today:         state.today,
+    todayDate:     state.todayDate,
+    inFlight:      state.inFlight,
+    lastReconcile: state.lastReconcile,
+    tokensPerMin:  tokensPerMin(),
+  };
+}
+
+function json(res, code, obj) {
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+function doReset() {
+  // Zero everything but keep today's date, so it does not trigger a day roll.
+  state.session       = blankTotals();
+  state.today         = blankTotals();
+  state.rateWindow    = [];
+  state.inFlight      = null;
+  state.lastReconcile = null;
+  persist();
+  histCache = { ts: 0, days: null };     // today's row in history changed too
+  broadcast('reset', meterState());      // every connected screen eases to zero together
+  console.log('[meter] ' + new Date().toISOString() + ' counters reset to 0');
+}
+
+function daysParam(url) {
+  const q = url.indexOf('?') >= 0 ? url.slice(url.indexOf('?') + 1) : '';
+  const m = /(?:^|&)days=([^&]*)/.exec(q);
+  if (m && m[1] && m[1] !== 'all') return decodeURIComponent(m[1]);
+  return null;
+}
+
+function openStream(req, res) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-store',
+    'connection': 'keep-alive',
+    'x-accel-buffering': 'no',
+  });
+  res.write('event: hello\ndata: ' + JSON.stringify(meterState()) + '\n\n');
+  clients.add(res);
+  req.on('close', () => clients.delete(res));
+}
+
+function meterRouter(req, res) {
+  const url = req.url.split('?')[0];
+  if (url === '/meter/state')   return json(res, 200, meterState());
+  if (url === '/meter/history') { rollIfNewDay(); return json(res, 200, history(daysParam(req.url))); }
+  if (url === '/meter/stream')  return openStream(req, res);
+  if (url === '/meter/reset' && req.method === 'POST') {
+    doReset();
+    return json(res, 200, { ok: true, state: meterState() });
+  }
+  return json(res, 404, { error: 'not a meter endpoint' });
+}
+
+/* ---------- the screen ---------- */
+
+const UI_FILE = path.join(ROOT, 'ui', 'index.html');
+
+function publicConfig() {
+  return {
+    title: CFG.ui.title,
+    hasBalance: !!(CFG.balance && CFG.balance.path),
+    agents: AGENTS.map((a) => ({ id: a.id, label: a.label, short: a.short, color: a.color })),
+  };
+}
+
+async function uiRouter(req, res) {
+  const url = req.url.split('?')[0];
+
+  if (url === '/' || url === '/index.html') {
+    let html;
+    try { html = fs.readFileSync(UI_FILE); }
+    catch (e) { return json(res, 500, { error: 'ui/index.html is missing' }); }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end(html);
+  }
+
+  if (url === '/api/config') return json(res, 200, publicConfig());
+
+  if (url === '/api/tokens' && req.method === 'GET') {
+    rollIfNewDay();
+    let balanceUsd = null;
+    try { balanceUsd = (await getBalance()).balanceUsd; } catch (e) { /* the balance is optional */ }
+    return json(res, 200, Object.assign({}, meterState(), { balanceUsd }));
+  }
+
+  if (url === '/api/tokens/history' && req.method === 'GET') {
+    rollIfNewDay();
+    return json(res, 200, history(daysParam(req.url)));
+  }
+
+  if (url === '/api/tokens/stream' && req.method === 'GET') return openStream(req, res);
+
+  if (url === '/api/tokens/reset' && req.method === 'POST') {
+    doReset();
+    return json(res, 200, { ok: true, state: meterState() });
+  }
+
+  if (url.indexOf('/meter/') === 0) return meterRouter(req, res);
+
+  return json(res, 404, { error: 'not found' });
+}
+
+/* ---------- boot ---------- */
+
+function makeAgentHandler(tag) {
+  return (req, res) => {
+    if (req.url.split('?')[0].indexOf('/meter/') === 0) return meterRouter(req, res);
+    return handleProxy(tag, req, res);
+  };
+}
+
+function listen(server, port, host, name) {
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+      console.error('[meter] port ' + port + ' is already in use, so ' + name + ' could not start.');
+      console.error('[meter] change the port in meter.config.json, or stop whatever is holding it.');
+      process.exit(1);
+    }
+    console.error('[meter] ' + name + ' failed: ' + e.message);
+    process.exit(1);
+  });
+  server.listen(port, host, () => console.log('[meter] ' + name + ' on http://' + host + ':' + port));
+}
+
+loadToday();
+
+for (const a of AGENTS) {
+  listen(http.createServer(makeAgentHandler(a.id)), a.port, '127.0.0.1', a.label + ' proxy');
+}
+listen(http.createServer((req, res) => {
+  uiRouter(req, res).catch((e) => { try { json(res, 500, { error: e.message }); } catch (_) {} });
+}), Number(CFG.ui.port), CFG.ui.host, 'screen');
+
+console.log('[meter] upstream is ' + CFG.upstream.url);
+if (CFG.ui.host !== '127.0.0.1' && CFG.ui.host !== 'localhost') {
+  console.log('[meter] the screen is reachable from other machines and has no password on it.');
+  console.log('[meter] keep it on a network you trust.');
+}
+
+setInterval(() => { rollIfNewDay(); persist(); }, 10000);
+setInterval(() => broadcast('heartbeat',
+  { t: Date.now(), tokensPerMin: tokensPerMin(), inFlight: state.inFlight }), 15000);
+
+process.on('uncaughtException', (e) => console.error('[meter] uncaught: ' + (e && e.stack ? e.stack : e)));
