@@ -2,7 +2,7 @@
 
 A live token counter for any OpenAI-compatible API.
 
-You point your AI agent at a local port instead of at your provider. The meter passes every request straight through and counts what comes back. A full screen dashboard shows the number growing in real time, what it cost, how today compares to yesterday, and a stacked chart of every day since you started.
+You point your AI agent at a local port instead of at your provider. The meter passes every request straight through and counts what comes back. A full screen dashboard shows the number growing in real time, what it cost, how much of your input was served from cache, how today compares to yesterday, and a stacked chart of every day since you started.
 
 One file, no dependencies, no build step, no account, no telemetry. Node 18 or newer is the only requirement.
 
@@ -13,6 +13,8 @@ One file, no dependencies, no build step, no account, no telemetry. Node 18 or n
 If you run agents all day, you have no idea what they are actually burning until the bill lands. Provider dashboards are delayed, they lump everything together, and they will not tell you that one background agent has quietly been eating 60 percent of your spend.
 
 This sits in the middle and tells you. Per agent, per day, live.
+
+It also tells you where the money actually goes. On a long running agent most input is served from cache at a fraction of the price, so the raw token count can be a hundred times bigger than the bill. The meter splits every request into cached input, uncached input and output, and prices each part separately, so you can see which one you are really paying for.
 
 ## Quick start
 
@@ -65,7 +67,11 @@ If your client insists on appending `/v1` itself, that is fine. Both `http://127
 
 ## What you get
 
-**The main screen** is one big number: tokens today. It grows character by character while a response streams, then snaps to the exact official count the moment the provider reports it, flashing green or red for the difference. Under it sits a 14 day strip and a "vs yesterday" chip. Four tiles carry cost today, request count, tokens per minute, and your account balance if your provider exposes one.
+**The main screen** is one big number: tokens today. It rolls up while a response streams, then settles on the exact official count the moment the provider reports it. The roll is timed to the size of the change, so a small correction glides in under half a second and a big batch takes a couple of seconds instead of jumping. If the official count differs meaningfully from the live estimate, the number gets a brief green or red halo. Tiny corrections just ease in.
+
+Under the number sits a 14 day strip and a "vs yesterday" chip that counts and turns its arrow as today catches up. Four tiles carry cost today, request count, tokens per minute, and your account balance if your provider exposes one.
+
+**The cache cards** split today's usage three ways: cache hits, cache misses and output. Each card shows the tokens, its share of your input, what it cost, and the rate in force right now. This is usually the most useful part of the screen, because it shows that a huge token count can be mostly cheap cached input.
 
 **The history sheet**, opened by tapping History or the strip, has 7 day, 30 day and all time views, five summary cards, a stacked bar chart with a tooltip on every day, and a per day list going back to the day you started.
 
@@ -88,9 +94,12 @@ Everything lives in `data/usage-YYYY-MM-DD.json`, one small file per day. Plain 
     "url": "https://api.deepseek.com"
   },
   "pricing": {
-    "inputMiss": 0.28,
-    "inputCached": 0.028,
-    "output": 0.42
+    "name": "deepseek-flash",
+    "default": { "inputMiss": 0.15, "inputCached": 0.003, "output": 0.60 },
+    "models": {
+      "v4-pro": { "inputMiss": 0.66, "inputCached": 0.022, "output": 1.98 }
+    },
+    "peak": { "utcHours": [[1, 4], [6, 10]], "days": [1, 2, 3, 4, 5], "multiplier": 2 }
   },
   "balance": {
     "path": "/user/balance",
@@ -109,15 +118,44 @@ Everything lives in `data/usage-YYYY-MM-DD.json`, one small file per day. Plain 
 | `ui.host` | `127.0.0.1` keeps it on this machine. `0.0.0.0` lets other devices on your network open it. Read the security note first. |
 | `ui.title` | The text in the corner and in the browser tab. |
 | `upstream.url` | Your provider's base URL, the one you are replacing. A path like `/v1` on the end is fine. |
-| `pricing` | Dollars per one million tokens. Only used for the cost figures, so a rough number is fine. Check your provider's pricing page. |
+| `pricing` | What each part of a request costs. See below. |
 | `balance` | Optional. Set to `null` to hide the balance tile. |
-| `agents[]` | One entry per agent. Each needs a unique `id` and a unique `port`. `label` and `color` are what you see. `short` is the two letter tag in the footer. |
+| `agents[]` | One entry per agent. Each needs a unique `id` and a unique `port`. `label` and `color` are what you see. `short` is the two letter tag in the footer. `hosts` is optional, see below. |
 
 Up to eight agents. Colours are assigned automatically if you leave `color` out.
 
+### Pricing
+
+All prices are dollars per one million tokens, the unit every provider quotes.
+
+| Key | What it does |
+| --- | --- |
+| `name` | The model name shown next to the rates on screen. |
+| `default` | `inputMiss`, `inputCached` and `output` prices for any model not listed in `models`. |
+| `models` | Optional. Different prices for specific models. Each key is matched against the model name in the request, ignoring case, so `"v4-pro"` matches `deepseek-v4-pro`. The longest matching key wins. |
+| `peak` | Optional. For providers that charge more at certain hours. `utcHours` lists the peak windows in UTC, `days` lists the peak weekdays (0 is Sunday), and `multiplier` is how much more peak costs. When `peak` is set, the prices above are the off peak ones. |
+
+A request is priced at the rate in force when it was **sent**, not when the reply finished, which matters for a long reply that crosses into a different band.
+
+The example config carries DeepSeek's list price, checked against their pricing page in November 2026. DeepSeek also treats Chinese public holidays as off peak, which the meter does not model, so on those days it slightly overstates the cost. For any other provider, put in the prices of the model you actually run. The setup wizard asks for them.
+
+A flat block from version 1, `{ "inputMiss": ..., "inputCached": ..., "output": ... }`, still works and is read as `default`.
+
+### Counting a second machine
+
+Say the same agent runs on your laptop and on a server, and you want one counter for both. Give that agent an extra address to listen on, the one the other machine can reach, typically a VPN address like Tailscale's:
+
+```json
+{ "id": "coder", "label": "Coding agent", "port": 8123, "hosts": ["127.0.0.1", "100.64.0.12"] }
+```
+
+Then point the other machine's agent at `http://100.64.0.12:8123`. Both machines land in the same counter.
+
+Rules for `hosts`. Name exact addresses. `0.0.0.0` and other wildcards are refused, because a proxy port should never answer a whole network. An address that is not up yet when the meter starts, for example a VPN that connects after boot, does not stop the meter. It retries every 30 seconds until the address exists.
+
 ### The balance tile
 
-Only some providers expose an account balance, and none of them agree on the response shape. The meter understands the common ones. To use it, put your API key in an environment variable before starting:
+Only some providers expose an account balance, and none of them agree on the response shape. The meter understands DeepSeek's `/user/balance` and OpenRouter's `/credits`. To use it, put your API key in an environment variable before starting:
 
 ```bash
 export TOKEN_METER_API_KEY="your-key-here"
@@ -164,7 +202,7 @@ The page requests a screen wake lock, so it will not dim on browsers that suppor
 The meter has no authentication of any kind. That is deliberate for something meant to run on your own machine, and it is the one thing to understand before you change a setting.
 
 - The default binding is `127.0.0.1`, which means only your own computer can reach it. Leave it there unless you have a reason not to.
-- The agent proxy ports are **always** bound to `127.0.0.1` and cannot be opened up from the config. Only the screen can be exposed.
+- The agent proxy ports listen on `127.0.0.1` unless you list more addresses in an agent's `hosts`. Wildcards like `0.0.0.0` are refused there, so a proxy port can only reach the exact networks you name. Anyone who can reach such an address can send requests through it, but only with their own key, because the meter holds none.
 - Setting `"host": "0.0.0.0"` puts the screen, including the reset button, on your local network with no password. Do that on your home network, not on a cafe network, and never forward the port to the internet.
 - The meter does not need your API key for chat traffic. It forwards the caller's own `Authorization` header untouched and never writes it anywhere.
 - Nothing leaves your machine except the requests your agent was making anyway.
@@ -175,11 +213,13 @@ For each configured agent the meter opens a local port. A request arriving there
 
 While the response streams back, the meter tees it. It parses the `data:` lines as they pass, adds up the characters in `content`, `reasoning_content` and tool call arguments, and multiplies by roughly 0.3 to grow a live estimate. That estimate is only there so the number on screen moves while you wait.
 
-When the stream ends, the official usage chunk lands. The meter throws the estimate away, records the exact count, and flashes the difference for about a second. The number you see is never a guess.
+When the stream ends, the official usage chunk lands. The meter throws the estimate away and records the exact count. The number you end up with is never a guess.
 
 Non-streamed responses are simpler: it reads `usage` from the JSON body and records it.
 
-Totals are written to disk every ten seconds and on every completed request, so a crash or a restart costs you nothing. At midnight the day rolls over, yesterday's file becomes a row in history, and every connected screen drops to zero together.
+From that usage it takes the cached part of the prompt, the uncached rest, and the output, and prices each at the rate for that model at the time the request was sent. Providers report the cached part under one of two names, `prompt_cache_hit_tokens` or `prompt_tokens_details.cached_tokens`, and the meter reads both. If your provider reports neither, every input token is counted as uncached.
+
+Totals are written to disk every ten seconds and on every completed request, so a crash or a restart costs you nothing. At midnight UTC the day rolls over: the day that just ended is written out first, then it becomes a row in history and every connected screen drops to zero together. A reply that started before midnight and finished after it is counted on the new day.
 
 ## Does it work with my setup
 
@@ -209,11 +249,28 @@ It will read your existing agent config, work out which base URL to change, writ
 
 **Requests work but nothing is counted.** Your provider may strip `stream_options`, in which case there is no usage chunk to read. Try a non-streamed request. If that counts and streaming does not, that is the cause.
 
-**The cost looks wrong.** The `pricing` block is a plain multiplication and defaults to whatever the setup wizard guessed. Put your model's real prices in and it will be right.
+**The cost looks wrong.** The `pricing` block is plain multiplication. Check the prices are per one million tokens, that the model you run is matched by the right `models` key (the meter log prints `rate=<key>/<band>` on every request), and that `peak` is only set if your provider really has peak hours.
+
+**The cache cards say "Share of tracked input".** Part of today was counted by an older version that did not record the split. The note under the cards says how many requests are covered. It fixes itself from tomorrow.
+
+**The cache hit share is 0%.** Your provider does not report cached tokens, or there were none. Nothing to fix in the meter.
 
 **The screen says "cannot reach the meter".** The page loaded from a stale tab or from a file, not from the meter. Open `http://localhost:8125` directly.
 
 **Nothing shows in history.** History is built from `data/usage-*.json`. It fills in as days pass. On day one you will only see today.
+
+## Upgrading from 1.0
+
+Pull, then restart the meter. Nothing else is required.
+
+```bash
+git pull
+node meter.js
+```
+
+Your config keeps working, including the old flat pricing block. Your history keeps working too: day files from 1.0 have no cache split, so for those days, and for the part of today counted before the upgrade, the cache cards say how much they cover. Prices are applied to new requests only. Old days keep the cost they were recorded with.
+
+If you were on DeepSeek, the old example prices are out of date. Copy the `pricing` block from `meter.config.example.json` into your config to get the current table with peak hours.
 
 ## Contributing
 

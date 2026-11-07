@@ -10,9 +10,12 @@
   },
 
   "pricing": {
-    "inputMiss": 0.28,
-    "inputCached": 0.028,
-    "output": 0.42
+    "name": "deepseek-flash",
+    "default": { "inputMiss": 0.15, "inputCached": 0.003, "output": 0.60 },
+    "models": {
+      "v4-pro": { "inputMiss": 0.66, "inputCached": 0.022, "output": 1.98 }
+    },
+    "peak": { "utcHours": [[1, 4], [6, 10]], "days": [1, 2, 3, 4, 5], "multiplier": 2 }
   },
 
   "balance": {

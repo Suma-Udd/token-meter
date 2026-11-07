@@ -60,8 +60,10 @@
     font-size:clamp(48px,min(16vw,32vh),280px);
     transition:color .25s ease, text-shadow .25s ease;
   }
-  .count.up{color:var(--green);text-shadow:0 0 32px rgba(48,209,88,.45)}
-  .count.down{color:var(--red);text-shadow:0 0 32px rgba(255,69,58,.45)}
+  /* A correction haloes the number, it does not repaint it. At 200px a solid red
+     count reads as a failure, when all that happened is the estimate moved a little. */
+  .count.up{text-shadow:0 0 40px rgba(48,209,88,.42)}
+  .count.down{text-shadow:0 0 40px rgba(255,69,58,.42)}
   /* the delta sits just under the number without consuming layout height */
   .delta{position:absolute;top:100%;left:50%;transform:translateX(-50%);
     font-size:clamp(15px,3vmin,30px);font-weight:600;font-variant-numeric:tabular-nums;
@@ -72,10 +74,25 @@
     font-size:clamp(10px,1.6vmin,15px);color:var(--muted);letter-spacing:.04em}
   .trend{display:inline-flex;align-items:center;gap:.35em;padding:.25em .7em;border-radius:999px;
     border:1px solid var(--hair);background:var(--tile);font-weight:600;font-variant-numeric:tabular-nums;
-    opacity:0;transition:opacity .3s}
-  .trend.show{opacity:1}
+    font-feature-settings:"tnum" 1;white-space:nowrap;
+    opacity:0;transform:translateY(3px) scale(.94);
+    transition:opacity .32s cubic-bezier(0.32,0.72,0,1),transform .32s cubic-bezier(0.32,0.72,0,1),
+               color .28s ease,border-color .28s ease,background-color .28s ease}
+  .trend.show{opacity:1;transform:none}
   .trend.up{color:var(--green);border-color:rgba(48,209,88,.28);background:rgba(48,209,88,.10)}
   .trend.down{color:var(--accent);border-color:rgba(10,132,255,.28);background:rgba(10,132,255,.10)}
+  .trend.flat{color:var(--muted)}
+  /* one glyph serves both directions: it rotates, so the arrow turns instead of popping */
+  .trend .ar{display:inline-block;font-style:normal;font-size:.9em;line-height:1;
+    transition:transform .34s cubic-bezier(0.32,0.72,0,1),opacity .24s ease}
+  .trend.down .ar{transform:rotate(180deg)}
+  .trend.flat .ar{opacity:0;transform:scale(.5)}
+  /* the digits count from the old value to the new one, a change of unit slides instead */
+  .trend .val,.trend .lbl{display:inline-block;
+    transition:transform .2s cubic-bezier(0.32,0.72,0,1),opacity .2s ease}
+  .trend .val:empty{display:none}
+  .trend .val.out,.trend .lbl.out{opacity:0;transform:translateY(-45%)}
+  .trend .val.in,.trend .lbl.in{opacity:0;transform:translateY(45%);transition:none}
 
   /* ---- 14 day spark strip under the hero ---- */
   /* it lives inside .hero so the number, the sub line and the strip stay one
@@ -111,6 +128,50 @@
   .split .pip{width:10px;height:10px;border-radius:3px}
   .split b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:700}
   .split .nm{color:var(--muted)}
+  .splitnote{text-align:center;flex:0 0 auto;margin-top:6px;font-size:10px;
+    color:var(--muted);letter-spacing:.03em}
+  @media (max-width:420px){.foot{gap:16px;font-size:11px}.split{gap:.4em}}
+
+  /* ---- where today's input and output went, and what each part cost ---- */
+  body{overflow-y:auto;overflow-x:hidden}
+  .hero{min-height:180px}
+  .usage{flex:0 0 auto;margin-top:clamp(10px,1.8vmin,18px)}
+  .usagehead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+    color:var(--muted);font-size:11px;margin-bottom:8px;line-height:1.4}
+  .usagehead b{font-weight:600;letter-spacing:.09em;text-transform:uppercase}
+  .usagehead span{text-align:right}
+  .usagegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1.6vmin,16px)}
+  .usagecard{min-width:0;background:var(--tile);border:1px solid var(--hair);border-radius:16px;
+    padding:clamp(10px,1.8vmin,18px) clamp(12px,2vmin,20px);font-variant-numeric:tabular-nums}
+  .usagelabel{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);font-weight:600}
+  .usagelabel i{width:6px;height:6px;border-radius:50%;background:rgba(245,245,247,.4);flex:none}
+  .hit .usagelabel i{background:var(--accent)}
+  .usagevalue{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin:8px 0 6px}
+  .usagevalue b{font-size:clamp(19px,3.1vmin,30px);letter-spacing:-.02em;font-weight:700;white-space:nowrap}
+  .usagevalue span{color:var(--muted);font-size:12px;white-space:nowrap}
+  .usagecost{font-size:12px;color:var(--fg);white-space:nowrap}
+  .usagecost small{font-size:10px;color:var(--muted);margin-left:4px}
+  .usagerate{font-size:10px;color:var(--muted);margin-top:5px;line-height:1.4}
+  .usagenote{font-size:10px;color:var(--muted);margin-top:7px;line-height:1.4}
+  .usagenote:empty{display:none}
+  @media (max-width:640px){
+    .top{flex-wrap:wrap}.brand{font-size:10px;letter-spacing:.13em}
+    .actions{gap:5px}.fsbtn{font-size:10px;padding:6px 10px}
+    .usagegrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .usagecard.output{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr;column-gap:12px;align-items:center}
+    .output .usagevalue{justify-content:flex-end;margin:0;grid-row:1;grid-column:2}
+    .output .usagecost{grid-column:1}.output .usagerate{grid-column:2;text-align:right}
+    .usagehead{font-size:10px}.usagevalue span{font-size:11px}
+  }
+  /* a short landscape screen, such as a phone on its side */
+  @media (max-height:500px) and (min-width:641px){
+    body{padding:14px}.hero{min-height:100px}.count{font-size:min(12vw,20vh)}
+    .sub{margin-top:6px}.spark{display:none}.label{font-size:9px}
+    .tile{padding:8px 12px}.tile .v{font-size:20px}.tile .k{font-size:9px}
+    .usage{margin-top:8px}.usagehead{margin-bottom:5px;font-size:10px}
+    .usagecard{padding:8px 12px;border-radius:12px}.usagevalue{margin:4px 0}.usagevalue b{font-size:19px}
+    .usagerate{margin-top:3px;font-size:9px}.foot{margin-top:8px}.splitnote{margin-top:4px;font-size:9px}
+  }
 
   @media (max-width:640px){ .tiles,.tiles.nobal{grid-template-columns:repeat(2,1fr)} }
   /* portrait tablet: a four wide rail leaves the bottom half empty, and the
@@ -215,7 +276,33 @@
     <div class="tile" id="baltile"><span class="k">Balance</span><span class="v" id="bal">&mdash;</span></div>
   </div>
 
+  <section class="usage" aria-label="Cache usage today">
+    <div class="usagehead"><b>Cache today</b><span id="cacheScope">Waiting for usage</span></div>
+    <div class="usagegrid">
+      <div class="usagecard hit">
+        <div class="usagelabel"><i></i>Cache hit</div>
+        <div class="usagevalue"><b id="hitTokens">…</b><span id="hitPct">…</span></div>
+        <div class="usagecost"><span id="hitCost">…</span><small>spent</small></div>
+        <div class="usagerate" id="hitRate">Rate loading</div>
+      </div>
+      <div class="usagecard miss">
+        <div class="usagelabel"><i></i>Cache miss</div>
+        <div class="usagevalue"><b id="missTokens">…</b><span id="missPct">…</span></div>
+        <div class="usagecost"><span id="missCost">…</span><small>spent</small></div>
+        <div class="usagerate" id="missRate">Rate loading</div>
+      </div>
+      <div class="usagecard output">
+        <div class="usagelabel"><i></i>Output</div>
+        <div class="usagevalue"><b id="outTokens">…</b><span>tokens</span></div>
+        <div class="usagecost"><span id="outCost">…</span><small>spent</small></div>
+        <div class="usagerate" id="outRate">Rate loading</div>
+      </div>
+    </div>
+    <div class="usagenote" id="cacheNote"></div>
+  </section>
+
   <div class="foot" id="foot"></div>
+  <div class="splitnote">Tokens by agent, today</div>
 
   <!-- ============ history sheet ============ -->
   <div class="sheet" id="sheet">
@@ -287,24 +374,129 @@
   let shown     = 0;     // currently on screen, tweened toward target
   let todayDate = null;
 
-  // ---- odometer tween ----
-  function tick(){
-    const diff = target - shown;
-    if (Math.abs(diff) < 1){ shown = target; }
-    else { shown += diff * 0.18; }
-    $('count').textContent = fmt(shown);
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
+  // ---- odometer roll ----
+  // The hero rolls, it never jumps. Any change of target starts a fresh glide from
+  // wherever the number currently sits to the new value, over a duration taken from
+  // the size of the gap: a small reconcile settles in under half a second, a 30k
+  // batch rolls for about a second and a half, a 100k jump for about three. Driven
+  // by real elapsed time, so the pace is identical at 60Hz and 120Hz, and the last
+  // frame is assigned the target outright, so there is no drift and no overshoot.
+  const ROLL_MIN = 0.40;    // s: shortest roll, so even a tiny change glides
+  const ROLL_MAX = 3.0;     // s: longest roll, the ceiling for a giant jump
+  const ROLL_PER = 25000;   // tokens that buy one extra second of roll time
+  const DT_CAP   = 0.05;    // s: a throttled or stalled frame counts for no more than this
 
-  function setTarget(){ target = committed + inFlight; }
+  let rafId    = null;      // non-null while the roll loop is running
+  let lastT    = 0;         // timestamp of the previous frame
+  let rollFrom = 0;         // value this roll started from
+  let rollTo   = 0;         // value it is heading to
+  let rollDur  = 0;         // s: how long this roll should take
+  let rollAt   = 0;         // s: elapsed so far, summed from clamped frames
+
+  const rollTime = (gap) => Math.min(ROLL_MAX, ROLL_MIN + Math.abs(gap) / ROLL_PER);
+  const easeOut  = (p) => p * (2 - p);   // quadratic: leaves at speed, parks gently
+
+  function frame(now){
+    let dt = (now - lastT) / 1000;
+    lastT = now;
+    if (!(dt > 0)) dt = 0;                  // first frame, or a clock that did not move
+    if (dt > DT_CAP) dt = DT_CAP;           // a throttled frame must not leap
+    rollAt += dt;
+
+    if (rollAt >= rollDur){                 // done: land exactly on target and stop,
+      shown = rollTo;                       // there is no always-on animation loop
+      $('count').textContent = fmt(shown);
+      rafId = null;
+      return;
+    }
+    shown = rollFrom + (rollTo - rollFrom) * easeOut(rollAt / rollDur);
+    $('count').textContent = fmt(shown);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function snapToTarget(){                  // used when hidden: skip the roll, stay honest
+    if (rafId != null){ cancelAnimationFrame(rafId); rafId = null; }
+    shown = target;
+    $('count').textContent = fmt(shown);
+  }
+
+  function startTween(){
+    if (shown === target){                  // nothing to roll
+      if (rafId != null){ cancelAnimationFrame(rafId); rafId = null; }
+      return;
+    }
+    if (document.hidden){ snapToTarget(); return; }   // never animate in a hidden tab
+    rollFrom = shown;
+    rollTo   = target;
+    rollDur  = rollTime(rollTo - rollFrom);
+    rollAt   = 0;
+    lastT    = performance.now();
+    if (rafId == null) rafId = requestAnimationFrame(frame);
+  }
+
+  // Only a real change restarts the roll. A heartbeat or the 30s sync repeating the
+  // value it already knows must not stretch a roll that is already under way.
+  function setTarget(){
+    const next = committed + inFlight;
+    if (next === target) return;
+    target = next;
+    startTween();
+  }
+
+  document.addEventListener('visibilitychange', ()=>{
+    if (document.hidden){ snapToTarget(); snapTrend(); }   // correct on return, without animating in the dark
+    else startTween();                                      // back in view: roll anything still pending
+  });
+
+  // ---- where today's input and output went ----
+  const preciseMoney = (n) => n === 0 ? '$0.00' : (n < .000001 ? '<$0.000001' :
+    '$' + n.toFixed(n >= 1 ? 4 : 6));
+  const BKEYS = ['cacheHit','cacheMiss','output','cacheHitCost','cacheMissCost','outputCost','requests','tokens'];
+
+  function renderCache(t){
+    const b = t.breakdown;
+    const valid = b && BKEYS.every(k => Number.isFinite(b[k]) && b[k] >= 0);
+    const known = valid && (b.requests > 0 || !t.requests);
+    ['hit','miss','out'].forEach((id,i)=>{
+      const k = ['cacheHit','cacheMiss','output'][i];
+      $(id+'Tokens').textContent = known ? short(b[k]) : '…';
+      $(id+'Tokens').title = known ? fmt(b[k]) + ' tokens' : 'Category totals unavailable';
+      $(id+'Cost').textContent = known ? preciseMoney(b[k+'Cost']) : '…';
+    });
+    const input = known ? b.cacheHit + b.cacheMiss : 0;
+    const hitPct = input ? Math.round(b.cacheHit / input * 1000) / 10 : null;
+    $('hitPct').textContent  = hitPct === null ? 'No input' : hitPct.toFixed(1) + '%';
+    $('missPct').textContent = hitPct === null ? 'No input' : (100 - hitPct).toFixed(1) + '%';
+    if (!known) $('hitPct').textContent = $('missPct').textContent = 'Unavailable';
+    // A day file from before the breakdown existed carries totals the breakdown
+    // cannot account for. Say so instead of presenting a partial split as the day.
+    const complete = known && b.requests === (t.requests || 0) && b.tokens === (t.tokens || 0);
+    $('cacheScope').textContent = !known ? 'Breakdown unavailable' : !input ? 'No input tokens yet' :
+      (complete ? 'Share of input tokens' : 'Share of tracked input');
+    $('cacheNote').textContent = !known ? 'Older usage has no saved cache breakdown.' : !complete ?
+      fmt(b.requests) + ' of ' + fmt(t.requests) + ' requests tracked. Earlier usage is excluded.' : '';
+    $('cost').title = complete
+      ? 'Cache hits + cache misses + output: ' + preciseMoney(b.cacheHitCost + b.cacheMissCost + b.outputCost)
+      : 'Full day cost, including usage without a category breakdown';
+  }
+
+  function renderRates(p){
+    if (!p) return;
+    const band = p.band === 'peak' ? 'peak' : (p.band === 'offpeak' ? 'off peak' : '');
+    const tag = [p.name, band].filter(Boolean).join(' ');
+    ['hit','miss','out'].forEach(id=>{
+      const rate = p[id];
+      if (Number.isFinite(rate)) $(id+'Rate').textContent = 'Now $' + (rate*1e6).toFixed(id === 'hit' ? 3 : 2) +
+        ' / 1M' + (tag ? ', ' + tag : '');
+    });
+  }
 
   function buildChrome(){
     document.title = cfgTitle;
     $('brand').textContent = cfgTitle;
 
     $('foot').innerHTML = AGENTS.map((a) =>
-      '<span class="split"><span class="pip" style="background:' + esc(a.color) + '"></span>' +
+      '<span class="split" id="sp-' + esc(a.id) + '"><span class="pip" style="background:' + esc(a.color) + '"></span>' +
       '<span class="nm">' + esc(a.short) + '</span><b id="ag-' + esc(a.id) + '">0</b></span>'
     ).join('');
 
@@ -329,17 +521,36 @@
       for (const a of AGENTS){
         const el = $('ag-' + a.id);
         if (el) el.textContent = fmt(tokensOf(s.today, a.id));
+        const wrap = $('sp-' + a.id);
+        if (wrap){
+          const rec = s.today.byAgent && s.today.byAgent[a.id];
+          const n = rec ? rec.requests || 0 : 0;
+          wrap.title = a.label + ': ' + (n ? fmt(n) + ' metered request' + (n === 1 ? '' : 's') + ' today' : 'no metered requests today');
+        }
       }
       $('cost').textContent = money(s.today.cost);
       $('reqs').textContent = fmt(s.today.requests);
+      renderCache(s.today);
     }
+    renderRates(s.pricing);
     if (typeof s.tokensPerMin === 'number') $('rate').textContent = fmt(s.tokensPerMin);
     if (typeof s.balanceUsd === 'number')   $('bal').textContent  = money(s.balanceUsd);
+    // the chip reads the same day bucket the hero does, so it follows every reconcile
+    // instead of holding the number the last history fetch happened to catch
+    if (hist) renderTrend();
   }
 
+  // A reconcile corrects the live estimate against official usage. Those diffs are
+  // usually 50 to 200 tokens against a total moving in the thousands, so painting the
+  // hero for them was noise. Only a correction that matters against the day's total
+  // gets the halo and the chip. Small ones just ease in through the roll.
+  const FLASH_MIN_ABS = 500;    // tokens: below this a correction never marks the hero...
+  const FLASH_FRAC    = 0.005;  // ...unless it also clears 0.5% of today's committed total
+
   function flash(sign, delta){
-    const c = $('count'), d = $('delta');
     if (sign === '0' || !delta){ return; }
+    if (Math.abs(delta) < Math.max(FLASH_MIN_ABS, committed * FLASH_FRAC)){ return; }
+    const c = $('count'), d = $('delta');
     const up = sign === '+';
     c.classList.add(up ? 'up' : 'down');
     d.textContent = (up ? '+' : '-') + fmt(delta);
@@ -408,6 +619,7 @@
 
   // ---- periodic full sync, for the balance and for drift correction ----
   async function sync(){
+    if (document.hidden) return;
     try{
       const r = await fetch('/api/tokens', {cache:'no-store'});
       const s = await r.json();
@@ -427,6 +639,7 @@
   }
 
   async function loadHistory(){
+    if (document.hidden) return;
     try{
       const q = range === 'all' ? 'all' : range;
       const r = await fetch('/api/tokens/history?days=' + encodeURIComponent(q), {cache:'no-store'});
@@ -465,16 +678,191 @@
     el.classList.add('show');
   }
 
-  // ---- the "vs yesterday" chip under the hero ----
+  /* ---- the "vs yesterday" chip under the hero ----
+     This is the only place on the screen that divides one number by another, so it is
+     the only place a thin payload could reach the page as "NaN%" or "Infinity%". Nothing
+     is painted unless both sides came back as finite, non-negative numbers, and both
+     sides are looked up by date, so a gap in the history compares nothing rather than
+     comparing today against some random older day. */
+
+  const TREND_DUR = 0.5;        // s: how long the value counts from the old number to the new
+
+  // a day bucket (or a bare number) to tokens, null when there is no usable number
+  function dayTokens(rec){
+    const n = (rec && typeof rec === 'object') ? rec.tokens : rec;
+    return (typeof n === 'number' && isFinite(n) && n >= 0) ? n : null;
+  }
+  // 'YYYY-MM-DD' to the day before it on the calendar, month and year edges included
+  function prevDay(key){
+    const d = asDate(key);
+    if (isNaN(d.getTime())) return null;
+    d.setDate(d.getDate() - 1);
+    const p = (n) => (n < 10 ? '0' : '') + n;
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  // today and yesterday, from the sources this page already trusts
+  function trendPair(){
+    if (!hist) return null;
+    // the live day wins the anchor: just after midnight the payload on screen is a
+    // day stale, and then its "today" row is really yesterday
+    const key = todayDate || hist.todayDate;
+    if (!key) return null;
+    const yKey = prevDay(key);
+    let todayRow = null, yestRow = null;
+    for (const d of (Array.isArray(hist.days) ? hist.days : [])){
+      if (!d) continue;
+      if (d.date === key)  todayRow = d;
+      if (d.date === yKey) yestRow  = d;
+    }
+    // today: the live counter first, so the chip moves with the hero instead of
+    // sitting on whatever the last history fetch happened to catch
+    let today = (todayDate === key) ? dayTokens(committed) : null;
+    if (today === null) today = dayTokens(todayRow);
+    if (today === null) today = dayTokens(hist.today);
+    let yest = dayTokens(yestRow);
+    let yestDate = yKey;
+    if (yest === null && hist.yesterday){                  // only if the day is missing from the range
+      yest = dayTokens(hist.yesterday);
+      if (yest !== null && hist.yesterday.date) yestDate = hist.yesterday.date;
+    }
+    if (today === null || yest === null || !yestDate) return null;
+    return { today: today, yest: yest, yestDate: yestDate };
+  }
+
+  let trendKind = '';           // what .val is showing: 'pct' | 'mult' | '' (nothing)
+  let trendVal  = 0;            // the number it shows, so the next change can count from it
+
+  // The percentage is carried signed and printed unsigned: the arrow is the sign, so a
+  // roll that flips direction passes through zero instead of counting between two
+  // magnitudes that never meant the same thing.
+  const pctDir = (v) => (v >= 0 ? 'up' : 'down');
+
+  function trendFmt(kind, v){
+    if (kind === 'pct'){ const a = Math.abs(v); return (a < 10 ? a.toFixed(1) : String(Math.round(a))) + '%'; }
+    if (kind === 'mult') return (v < 100 ? v.toFixed(1) : (v < 1000 ? String(Math.round(v)) : short(v))) + 'x';
+    return '';
+  }
+
+  function paintTrend(dir){
+    const t = $('trend');
+    const cls = 'trend show' + (dir === 'flat' ? ' flat' : ' ' + dir);
+    if (t.className !== cls) t.className = cls;                  // colour and arrow ease across
+  }
+
+  function trendParts(t){
+    if (!t._parts){
+      t.innerHTML = '<span class="ar">▲</span><span class="val"></span><span class="lbl"></span>';
+      t._parts = { val: t.querySelector('.val'), lbl: t.querySelector('.lbl') };
+    }
+    return t._parts;
+  }
+
+  // a text change slides out and back in, moving transform and opacity only
+  function swapText(el, text){
+    // compare against what the element is heading for, not what it still shows, or a
+    // swap already in flight would land its old target after this call said "no change"
+    if ((el._swap ? el._swapTo : el.textContent) === text) return;
+    clearSwap(el);
+    if (document.hidden){ el.textContent = text; return; }
+    el.classList.remove('in');
+    el.classList.add('out');
+    el._swapTo = text;
+    el._swap = setTimeout(()=>{
+      el._swap = null;
+      el.textContent = text;
+      el.classList.remove('out');
+      el.classList.add('in');                                   // parked below, transition off
+      requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.remove('in')));
+    }, 190);
+  }
+
+  function clearSwap(el){
+    if (el._swap){ clearTimeout(el._swap); el._swap = null; }
+    el.classList.remove('out','in');
+  }
+
+  // ---- the value counts, it does not snap, on the same time based roll as the hero ----
+  let tvRaf = null, tvEl = null, tvFrom = 0, tvTo = 0, tvAt = 0, tvLast = 0;
+
+  function trendFrame(now){
+    let dt = (now - tvLast) / 1000;
+    tvLast = now;
+    if (!(dt > 0)) dt = 0;
+    if (dt > DT_CAP) dt = DT_CAP;
+    tvAt += dt;
+    if (tvAt >= TREND_DUR || document.hidden){                  // land exactly, then stop
+      trendVal = tvTo; tvRaf = null;
+      tvEl.textContent = trendFmt(trendKind, trendVal);
+      if (trendKind === 'pct') paintTrend(pctDir(trendVal));
+      return;
+    }
+    trendVal = tvFrom + (tvTo - tvFrom) * easeOut(tvAt / TREND_DUR);
+    tvEl.textContent = trendFmt(trendKind, trendVal);
+    if (trendKind === 'pct') paintTrend(pctDir(trendVal));      // the arrow turns as it crosses zero
+    tvRaf = requestAnimationFrame(trendFrame);
+  }
+
+  function stopTrendRoll(){ if (tvRaf != null){ cancelAnimationFrame(tvRaf); tvRaf = null; } }
+
+  function snapTrend(){                                          // used when hidden: stay honest
+    if (tvRaf == null) return;
+    stopTrendRoll();
+    trendVal = tvTo;
+    tvEl.textContent = trendFmt(trendKind, trendVal);
+  }
+
+  function setTrendValue(el, kind, value){
+    const settle = ()=>{ if (kind === 'pct') paintTrend(pctDir(value)); };   // no roll to paint it
+    if (kind !== trendKind){                                     // different unit: swap, do not count
+      stopTrendRoll();
+      trendKind = kind; trendVal = value; tvEl = el;
+      swapText(el, trendFmt(kind, value));
+      settle(); return;
+    }
+    if (!kind) return;                                           // nothing numeric on screen
+    if (tvRaf == null && !el._swap && el.textContent === trendFmt(kind, value) && trendVal === value){
+      settle(); return;                                          // nothing moved
+    }
+    tvEl = el;
+    clearSwap(el);                                               // the roll owns the text from here
+    if (document.hidden){ stopTrendRoll(); trendVal = value; el.textContent = trendFmt(kind, value); settle(); return; }
+    tvFrom = trendVal; tvTo = value; tvAt = 0; tvLast = performance.now();
+    if (tvRaf == null) tvRaf = requestAnimationFrame(trendFrame);
+  }
+
+  function hideTrend(t){
+    stopTrendRoll();
+    trendKind = ''; trendVal = 0;
+    t.classList.remove('show','up','down','flat');               // fades out, the text stays put
+    t.removeAttribute('title');
+  }
+
   function renderTrend(){
     const t = $('trend');
-    const y = hist.yesterday;
-    const today = hist.today ? hist.today.tokens : 0;
-    if (!y || !y.tokens){ t.classList.remove('show','up','down'); t.textContent = ''; return; }
-    const pct = Math.round(((today - y.tokens) / y.tokens) * 100);
-    const up = pct >= 0;
-    t.className = 'trend show ' + (up ? 'up' : 'down');
-    t.textContent = (up ? '▲ ' : '▼ ') + Math.abs(pct) + '% vs yesterday';
+    const p = trendPair();
+    if (!p){ hideTrend(t); return; }
+
+    let dir = 'flat', kind = '', value = 0, lbl = 'vs yesterday';
+    if (!p.yest){
+      // yesterday was a zero day: a share of zero is undefined, not infinite, so the
+      // chip says what happened instead of inventing a percentage
+      if (p.today) { dir = 'up'; lbl = 'up from zero yesterday'; }
+      else lbl = 'even with yesterday';
+    } else {
+      const pct   = ((p.today - p.yest) / p.yest) * 100;
+      const ratio = p.today / p.yest;
+      if (Math.abs(pct) < 0.05) lbl = 'even with yesterday';     // rounds to nothing, so say nothing
+      else if (ratio >= 10){ dir = 'up'; kind = 'mult'; value = ratio; }   // 1900% reads as noise
+      else { kind = 'pct'; value = pct; }                        // signed, and the roll owns the arrow
+    }
+
+    if (kind !== 'pct') paintTrend(dir);                         // a percentage paints itself as it rolls
+    const parts = trendParts(t);
+    setTrendValue(parts.val, kind, value);
+    swapText(parts.lbl, lbl);
+    t.title = 'Today ' + fmt(p.today) + ' tokens against ' + fmt(p.yest) + ' on ' + dayLabel(p.yestDate) +
+              '. Today is still counting, so it is a part day measured against a whole one.';
   }
 
   function statCard(k, v, s, cls){
@@ -631,7 +1019,7 @@
     for (const b of geo.bars){ if (px >= b.left && px < b.right){ hit = b; break; } }
     if (!hit){ tip.classList.remove('show'); return; }
     const d = hit.d;
-    const per = AGENTS.map((a) => esc(a.short) + ' ' + short(tokensOf(d, a.id))).join(', ');
+    const per = AGENTS.map((a) => esc(a.label) + ' ' + short(tokensOf(d, a.id))).join(', ');
     tip.innerHTML =
       '<div class="d">' + (d.date === hist.todayDate ? 'Today, ' : '') + dayLabel(d.date) + '</div>' +
       '<div><b>' + fmt(d.tokens) + '</b> tokens</div>' +
@@ -709,7 +1097,10 @@
       try{ if ('wakeLock' in navigator){ await navigator.wakeLock.request('screen'); } }catch(e){}
     }
     lock();
-    document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') lock(); });
+    // coming back to the tab: re-take the wake lock and catch up on anything missed
+    document.addEventListener('visibilitychange', ()=>{
+      if (document.visibilityState === 'visible'){ lock(); sync(); loadHistory(); }
+    });
   }
 
   // ---- boot ----

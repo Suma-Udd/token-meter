@@ -16,51 +16,27 @@ const readline = require('readline');
 
 const CONFIG = path.join(__dirname, 'meter.config.json');
 
-// Prices are dollars per one million tokens. They change, so treat these as a
-// starting point and check your provider's pricing page.
+// DeepSeek publishes one price per model, so its full table ships here,
+// checked against api-docs.deepseek.com/quick_start/pricing in November 2026.
+// Everyone else prices per model, and there are hundreds, so the wizard asks
+// for the numbers of the model you actually run instead of guessing them.
+const DEEPSEEK_PRICING = {
+  name: 'deepseek-flash',
+  default: { inputMiss: 0.15, inputCached: 0.003, output: 0.60 },
+  models: { 'v4-pro': { inputMiss: 0.66, inputCached: 0.022, output: 1.98 } },
+  peak: { utcHours: [[1, 4], [6, 10]], days: [1, 2, 3, 4, 5], multiplier: 2 },
+};
+
 const PROVIDERS = [
-  {
-    name: 'DeepSeek',
-    url: 'https://api.deepseek.com',
-    pricing: { inputMiss: 0.28, inputCached: 0.028, output: 0.42 },
-    balance: { path: '/user/balance', apiKeyEnv: 'TOKEN_METER_API_KEY' },
-  },
-  {
-    name: 'OpenAI',
-    url: 'https://api.openai.com/v1',
-    pricing: { inputMiss: 2.50, inputCached: 1.25, output: 10.00 },
-    balance: null,
-  },
-  {
-    name: 'OpenRouter',
-    url: 'https://openrouter.ai/api/v1',
-    pricing: { inputMiss: 1.00, inputCached: 0.50, output: 3.00 },
-    balance: { path: '/credits', apiKeyEnv: 'TOKEN_METER_API_KEY' },
-  },
-  {
-    name: 'Groq',
-    url: 'https://api.groq.com/openai/v1',
-    pricing: { inputMiss: 0.59, inputCached: 0.30, output: 0.79 },
-    balance: null,
-  },
-  {
-    name: 'Together',
-    url: 'https://api.together.xyz/v1',
-    pricing: { inputMiss: 0.88, inputCached: 0.44, output: 0.88 },
-    balance: null,
-  },
-  {
-    name: 'Ollama, running locally',
-    url: 'http://127.0.0.1:11434/v1',
-    pricing: { inputMiss: 0, inputCached: 0, output: 0 },
-    balance: null,
-  },
-  {
-    name: 'Something else, I will type the URL',
-    url: null,
-    pricing: { inputMiss: 0, inputCached: 0, output: 0 },
-    balance: null,
-  },
+  { name: 'DeepSeek', url: 'https://api.deepseek.com', pricing: DEEPSEEK_PRICING,
+    balance: { path: '/user/balance', apiKeyEnv: 'TOKEN_METER_API_KEY' } },
+  { name: 'OpenAI', url: 'https://api.openai.com/v1', pricing: null, balance: null },
+  { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1', pricing: null,
+    balance: { path: '/credits', apiKeyEnv: 'TOKEN_METER_API_KEY' } },
+  { name: 'Groq', url: 'https://api.groq.com/openai/v1', pricing: null, balance: null },
+  { name: 'Together', url: 'https://api.together.xyz/v1', pricing: null, balance: null },
+  { name: 'Ollama, running locally', url: 'http://127.0.0.1:11434/v1', pricing: 'free', balance: null },
+  { name: 'Something else, I will type the URL', url: null, pricing: null, balance: null },
 ];
 
 const PALETTE = ['#0a84ff', '#ff9f0a', '#30d158', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#5e5ce6'];
@@ -115,13 +91,28 @@ async function main() {
   console.log('');
 
   // ---- pricing ----
-  console.log('  Pricing, in dollars per one million tokens.');
-  console.log('  These are only used for the cost figures, so a rough number is fine.');
-  const pricing = {
-    inputMiss:   await askNumber('  input, not cached', provider.pricing.inputMiss),
-    inputCached: await askNumber('  input, cached', provider.pricing.inputCached),
-    output:      await askNumber('  output', provider.pricing.output),
-  };
+  let pricing;
+  if (provider.pricing === 'free') {
+    pricing = { name: 'local', default: { inputMiss: 0, inputCached: 0, output: 0 } };
+    console.log('  Local models cost nothing, so every price is set to zero.');
+  } else if (provider.pricing) {
+    console.log('  DeepSeek list prices are built in, including peak hours and the Pro model.');
+    const keep = await askDefault('  use them? (y/n)', 'y');
+    if (keep.toLowerCase() !== 'n') pricing = provider.pricing;
+  }
+  if (!pricing) {
+    console.log('  Prices for the model you run, in dollars per one million tokens.');
+    console.log('  They are on the pricing page of your provider. They only feed the cost');
+    console.log('  figures, and you can change them later in meter.config.json.');
+    pricing = {
+      name: await askDefault('  model name to show on the screen', 'my-model'),
+      default: {
+        inputMiss:   await askNumber('  input, not cached', 0),
+        inputCached: await askNumber('  input, cached', 0),
+        output:      await askNumber('  output', 0),
+      },
+    };
+  }
   console.log('');
 
   // ---- agents ----

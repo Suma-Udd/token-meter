@@ -16,6 +16,13 @@
    live token estimate from the text deltas, then locks in the
    exact official usage chunk and reconciles the difference.
 
+   Every request is split three ways, the way providers bill it:
+   cached input, uncached input and output. Each part is priced
+   separately, at the rate for the request's model and for the
+   hour the request started, so a provider with peak and off peak
+   hours is billed correctly even when a reply finishes after the
+   band changes.
+
    Daily totals persist to data/usage-YYYY-MM-DD.json, so a
    restart keeps the day's running total. At midnight the day
    rolls, yesterday becomes history, and every open screen drops
@@ -45,10 +52,15 @@ const DEFAULTS = {
     url: 'https://api.deepseek.com',
   },
   // Dollars per one million tokens, the unit every provider quotes.
+  // `default` applies to any model not matched in `models`. `peak` is
+  // optional, and when it is set the prices above are the off peak ones.
+  // These defaults are DeepSeek's list price as of November 2026. A pricing
+  // block in your config replaces this one whole, it is not merged into it.
   pricing: {
-    inputMiss:   0.14,
-    inputCached: 0.028,
-    output:      0.28,
+    name:    'deepseek-flash',
+    default: { inputMiss: 0.15, inputCached: 0.003, output: 0.60 },
+    models:  { 'v4-pro': { inputMiss: 0.66, inputCached: 0.022, output: 1.98 } },
+    peak:    { utcHours: [[1, 4], [6, 10]], days: [1, 2, 3, 4, 5], multiplier: 2 },
   },
   // Optional account balance tile. Set to null to hide it.
   balance: {
@@ -92,6 +104,9 @@ function loadConfig() {
     console.log('[meter] copy meter.config.example.json to meter.config.json to change that.');
   }
   const cfg = deepMerge(DEFAULTS, user);
+  // Prices are replaced whole. Merging would leave one provider's peak hours
+  // or model table stuck onto another provider's prices.
+  if (user.pricing) cfg.pricing = user.pricing;
 
   if (!Array.isArray(cfg.agents) || !cfg.agents.length) die('config needs at least one entry in "agents".');
 
@@ -105,8 +120,17 @@ function loadConfig() {
     if (!Number.isInteger(port) || port < 1 || port > 65535) die('agent "' + id + '" needs a valid "port".');
     if (seenPort.has(port)) die('two agents both want port ' + port + '.');
     seenPort.add(port);
+    // Extra addresses this agent's port also listens on, for example a VPN
+    // address so a second machine can count under the same agent. Wildcards are
+    // refused on purpose: a proxy port should never answer the whole network.
+    const hosts = Array.isArray(a.hosts) && a.hosts.length ? a.hosts.map(String) : ['127.0.0.1'];
+    for (const h of hosts) {
+      if (h === '0.0.0.0' || h === '::' || h === '' || h === '*') {
+        die('agent "' + id + '" lists "' + h + '" in hosts. Name the exact address instead.');
+      }
+    }
     return {
-      id, port,
+      id, port, hosts,
       label: a.label || id,
       short: a.short || id.slice(0, 2).toUpperCase(),
       color: a.color || PALETTE[i % PALETTE.length],
@@ -124,20 +148,69 @@ function loadConfig() {
     // A base URL may carry a prefix, for example http://localhost:11434/v1
     prefix: u.pathname.replace(/\/+$/, ''),
   };
+  cfg.pricing = normalizePricing(cfg.pricing);
   return cfg;
+}
+
+/* ---------- pricing ---------- */
+
+// Turns the pricing block into per token rates. Accepts the flat shape from
+// version 1 ({ inputMiss, inputCached, output }) as well as the current one.
+function normalizePricing(p) {
+  p = p || {};
+  const toRate = (r, fallback) => {
+    r = r || {};
+    const f = fallback || { miss: 0, hit: 0, out: 0 };
+    const num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) / 1e6 : d);
+    return { miss: num(r.inputMiss, f.miss), hit: num(r.inputCached, f.hit), out: num(r.output, f.out) };
+  };
+  const flat = ['inputMiss', 'inputCached', 'output'].some((k) => p[k] !== undefined);
+  const def = toRate(flat ? p : p.default);
+
+  // Longest key first, so "v4-pro-mini" wins over "v4-pro" when both are listed.
+  const models = Object.keys(p.models || {})
+    .sort((a, b) => b.length - a.length)
+    .map((k) => ({ match: k.toLowerCase(), rate: toRate(p.models[k], def) }));
+
+  let peak = null;
+  if (p.peak && typeof p.peak === 'object') {
+    const hours = Array.isArray(p.peak.utcHours) ? p.peak.utcHours.filter(
+      (w) => Array.isArray(w) && w.length === 2 && w.every((n) => Number.isFinite(n))) : [];
+    const days = Array.isArray(p.peak.days) ? p.peak.days.map(Number) : [1, 2, 3, 4, 5];
+    const multiplier = Number.isFinite(Number(p.peak.multiplier)) ? Number(p.peak.multiplier) : 2;
+    if (hours.length) peak = { hours, days, multiplier };
+  }
+  return { name: String(p.name || ''), def, models, peak };
+}
+
+function bandAt(when) {
+  const P = CFG.pricing;
+  if (!P.peak) return 'flat';
+  const d = when instanceof Date ? when : new Date();
+  if (P.peak.days.indexOf(d.getUTCDay()) < 0) return 'offpeak';
+  const h = d.getUTCHours() + d.getUTCMinutes() / 60;
+  return P.peak.hours.some((w) => h >= w[0] && h < w[1]) ? 'peak' : 'offpeak';
+}
+
+// The rate for one request: matched on its model, banded on the hour it
+// started. The start time matters, a reply that finishes after the band
+// changes was still requested under the old one.
+function priceFor(model, when) {
+  const P = CFG.pricing;
+  const m = String(model || '').toLowerCase();
+  let base = P.def, pricedAs = P.name;
+  for (const entry of P.models) {
+    if (m && m.indexOf(entry.match) >= 0) { base = entry.rate; pricedAs = entry.match; break; }
+  }
+  const band = bandAt(when);
+  const k = band === 'peak' ? P.peak.multiplier : 1;
+  return { rate: { miss: base.miss * k, hit: base.hit * k, out: base.out * k }, band, pricedAs };
 }
 
 const CFG    = loadConfig();
 const AGENTS = CFG.agents;
 const IDS    = AGENTS.map((a) => a.id);
 const UP     = CFG.upstream.parsed;
-
-// Dollars per single token.
-const PRICE = {
-  miss: (CFG.pricing.inputMiss   || 0) / 1e6,
-  hit:  (CFG.pricing.inputCached || 0) / 1e6,
-  out:  (CFG.pricing.output      || 0) / 1e6,
-};
 
 // Live estimate factor, roughly 0.3 tokens per streamed character. The final
 // number is never this estimate, it is the official usage, so the factor only
@@ -151,10 +224,29 @@ try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* already ther
 
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
+// Where the tokens and the money went: cached input, uncached input, output.
+// Day files written before this existed have no breakdown. They keep their
+// totals, and the screen says the breakdown covers only part of the day.
+const BREAKDOWN_KEYS = ['cacheHit', 'cacheMiss', 'output',
+  'cacheHitCost', 'cacheMissCost', 'outputCost', 'requests', 'tokens'];
+
+function blankBreakdown() {
+  const b = {};
+  for (const k of BREAKDOWN_KEYS) b[k] = 0;
+  return b;
+}
+
+function readBreakdown(b) {
+  if (!b || typeof b !== 'object') return blankBreakdown();
+  const out = blankBreakdown();
+  for (const k of BREAKDOWN_KEYS) out[k] = Number.isFinite(b[k]) && b[k] >= 0 ? b[k] : 0;
+  return out;
+}
+
 function blankTotals() {
   const byAgent = {};
-  for (const id of IDS) byAgent[id] = { tokens: 0, cost: 0, requests: 0 };
-  return { tokens: 0, cost: 0, requests: 0, byAgent };
+  for (const id of IDS) byAgent[id] = { tokens: 0, cost: 0, requests: 0, breakdown: blankBreakdown() };
+  return { tokens: 0, cost: 0, requests: 0, breakdown: blankBreakdown(), byAgent };
 }
 
 const state = {
@@ -178,11 +270,17 @@ function loadToday() {
       t.tokens   = j.totals.tokens   || 0;
       t.cost     = j.totals.cost     || 0;
       t.requests = j.totals.requests || 0;
+      t.breakdown = readBreakdown(j.totals.breakdown);
       // Only agents still named in the config are carried forward, so renaming
       // one does not resurrect a ghost series on the chart.
       for (const id of IDS) {
         const a = j.totals.byAgent && j.totals.byAgent[id];
-        if (a) t.byAgent[id] = { tokens: a.tokens || 0, cost: a.cost || 0, requests: a.requests || 0 };
+        if (a) {
+          t.byAgent[id] = {
+            tokens: a.tokens || 0, cost: a.cost || 0, requests: a.requests || 0,
+            breakdown: readBreakdown(a.breakdown),
+          };
+        }
       }
       state.today = t;
     }
@@ -199,8 +297,10 @@ function persist() {
 function rollIfNewDay() {
   const d = todayStr();
   if (d === state.todayDate) return;
-  // Midnight. Yesterday's file is already on disk and becomes history. The
-  // live screen is a today screen, so both counters go back to zero.
+  // Midnight. Write out the day that just ended before switching files, or
+  // anything counted since the last ten second save would be lost. The live
+  // screen is a today screen, so both counters then go back to zero.
+  persist();
   state.todayDate     = d;
   state.today         = blankTotals();
   state.session       = blankTotals();
@@ -225,9 +325,10 @@ function dayRow(date, t) {
   }
   return {
     date,
-    tokens:   (t && t.tokens)   || 0,
-    cost:     (t && t.cost)     || 0,
-    requests: (t && t.requests) || 0,
+    tokens:    (t && t.tokens)   || 0,
+    cost:      (t && t.cost)     || 0,
+    requests:  (t && t.requests) || 0,
+    breakdown: (t && t.breakdown) ? readBreakdown(t.breakdown) : null,
     byAgent,
   };
 }
@@ -304,24 +405,39 @@ function broadcast(event, data) {
 
 /* ---------- token accounting ---------- */
 
-function addUsage(tag, usage) {
+function addUsage(tag, usage, model, when) {
   const prompt     = usage.prompt_tokens     || 0;
   const completion = usage.completion_tokens || 0;
   const total      = usage.total_tokens || (prompt + completion);
   // Providers report cached prompt tokens under two different names.
   let cacheHit = usage.prompt_cache_hit_tokens;
   if (cacheHit == null && usage.prompt_tokens_details) cacheHit = usage.prompt_tokens_details.cached_tokens;
-  cacheHit = cacheHit || 0;
+  cacheHit = Math.min(cacheHit || 0, prompt);
   const inputMiss = Math.max(0, prompt - cacheHit);
-  const cost = inputMiss * PRICE.miss + cacheHit * PRICE.hit + completion * PRICE.out;
+  const priced = priceFor(model, when || new Date());
+  const hitCost  = cacheHit   * priced.rate.hit;
+  const missCost = inputMiss  * priced.rate.miss;
+  const outCost  = completion * priced.rate.out;
+  const cost = hitCost + missCost + outCost;
 
+  // A reply that finishes after midnight belongs to the new day.
+  rollIfNewDay();
+
+  function addBreakdown(bucket) {
+    if (!bucket.breakdown) bucket.breakdown = blankBreakdown();
+    const b = bucket.breakdown;
+    b.cacheHit += cacheHit; b.cacheMiss += inputMiss; b.output += completion;
+    b.cacheHitCost += hitCost; b.cacheMissCost += missCost; b.outputCost += outCost;
+    b.requests += 1; b.tokens += total;
+  }
   for (const bucket of [state.session, state.today]) {
     bucket.tokens += total; bucket.cost += cost; bucket.requests += 1;
+    addBreakdown(bucket);
     const a = bucket.byAgent[tag];
-    if (a) { a.tokens += total; a.cost += cost; a.requests += 1; }
+    if (a) { a.tokens += total; a.cost += cost; a.requests += 1; addBreakdown(a); }
   }
   state.rateWindow.push({ t: Date.now(), tokens: total });
-  return { prompt, completion, total, cacheHit, cost };
+  return { prompt, completion, total, cacheHit, cost, band: priced.band, pricedAs: priced.pricedAs };
 }
 
 function tokensPerMin() {
@@ -367,7 +483,7 @@ function finalizeStream(turn) {
   turn.done = true;
   state.inFlight = null;
   if (turn.usage) {
-    const u = addUsage(turn.tag, turn.usage);
+    const u = addUsage(turn.tag, turn.usage, turn.model, turn.startedAt);
     const diff = u.completion - turn.estTokens;
     const sign = diff > 0 ? '+' : (diff < 0 ? '-' : '0');
     state.lastReconcile = { agent: turn.tag, sign, delta: Math.abs(diff), official: u, ts: Date.now() };
@@ -388,11 +504,11 @@ function finalizeStream(turn) {
   }
 }
 
-function finalizeNonStream(tag, model, bodyBuf) {
+function finalizeNonStream(tag, model, bodyBuf, startedAt) {
   let usage = null;
   try { usage = JSON.parse(bodyBuf.toString('utf8')).usage; } catch (e) { /* not JSON */ }
   if (!usage) return;
-  const u = addUsage(tag, usage);
+  const u = addUsage(tag, usage, model, startedAt);
   state.lastReconcile = { agent: tag, sign: '+', delta: u.completion, official: u, ts: Date.now() };
   broadcast('reconcile', {
     agent: tag, sign: '+', delta: u.completion, official: u, synthetic: true,
@@ -406,7 +522,8 @@ function log(tag, model, u, diff) {
   const d = diff == null ? '' : ' diff=' + (diff >= 0 ? '+' : '') + diff;
   console.log('[meter] ' + new Date().toISOString() + ' ' + tag + ' ' + (model || '?') +
     ' prompt=' + u.prompt + ' completion=' + u.completion + ' total=' + u.total +
-    ' cacheHit=' + u.cacheHit + ' $' + u.cost.toFixed(6) + d);
+    ' cacheHit=' + u.cacheHit + ' rate=' + (u.pricedAs || 'default') + '/' + (u.band || 'flat') +
+    ' $' + u.cost.toFixed(6) + d);
 }
 
 /* ---------- proxy ---------- */
@@ -429,6 +546,7 @@ function handleProxy(tag, req, res) {
 
 function forward(tag, req, res, body) {
   rollIfNewDay();
+  const reqStart = new Date();   // the price band is set by when it was asked, not when it was answered
   const pathOnly = req.url.split('?')[0];
   const isChat = req.method === 'POST' && /\/chat\/completions\/?$/.test(pathOnly);
   let streaming = false, model = null;
@@ -466,7 +584,7 @@ function forward(tag, req, res, body) {
     res.writeHead(ures.statusCode || 502, outHeaders);
 
     const ct = ures.headers['content-type'] || '';
-    const turn = { tag, model, estChars: 0, estTokens: 0, done: false };
+    const turn = { tag, model, startedAt: reqStart, estChars: 0, estTokens: 0, done: false };
 
     if (isChat && streaming && /event-stream/.test(ct)) {
       state.inFlight = { agent: tag, model, estTokens: 0 };
@@ -485,7 +603,7 @@ function forward(tag, req, res, body) {
     } else if (isChat) {
       const out = [];
       ures.on('data',  (c) => { res.write(c); out.push(c); });
-      ures.on('end',   () => { res.end(); finalizeNonStream(tag, model, Buffer.concat(out)); });
+      ures.on('end',   () => { res.end(); finalizeNonStream(tag, model, Buffer.concat(out), reqStart); });
       ures.on('error', () => { try { res.end(); } catch (e) {} });
     } else {
       ures.pipe(res);
@@ -543,8 +661,9 @@ async function getBalance() {
     balanceUsd = parseFloat(parsed.total_balance);
   } else if (parsed && typeof parsed.balance !== 'undefined') {
     balanceUsd = parseFloat(parsed.balance);
-  } else if (parsed && parsed.data && typeof parsed.data.total_available !== 'undefined') {
-    balanceUsd = parseFloat(parsed.data.total_available);
+  } else if (parsed && parsed.data && typeof parsed.data.total_credits !== 'undefined') {
+    // OpenRouter: credits bought minus credits used
+    balanceUsd = parseFloat(parsed.data.total_credits) - parseFloat(parsed.data.total_usage || 0);
   }
   if (!Number.isFinite(balanceUsd)) balanceUsd = null;
 
@@ -556,6 +675,9 @@ async function getBalance() {
 /* ---------- meter endpoints ---------- */
 
 function meterState() {
+  // The rate in force right now, in dollars per single token, so anyone
+  // looking at the screen can check a cost by hand.
+  const now = priceFor('', new Date());
   return {
     session:       state.session,
     today:         state.today,
@@ -563,6 +685,7 @@ function meterState() {
     inFlight:      state.inFlight,
     lastReconcile: state.lastReconcile,
     tokensPerMin:  tokensPerMin(),
+    pricing:       { name: CFG.pricing.name, band: now.band, hit: now.rate.hit, miss: now.rate.miss, out: now.rate.out },
   };
 }
 
@@ -622,6 +745,7 @@ const UI_FILE = path.join(ROOT, 'ui', 'index.html');
 function publicConfig() {
   return {
     title: CFG.ui.title,
+    pricingName: CFG.pricing.name,
     hasBalance: !!(CFG.balance && CFG.balance.path),
     agents: AGENTS.map((a) => ({ id: a.id, label: a.label, short: a.short, color: a.color })),
   };
@@ -686,10 +810,25 @@ function listen(server, port, host, name) {
   server.listen(port, host, () => console.log('[meter] ' + name + ' on http://' + host + ':' + port));
 }
 
+// An extra address, such as a VPN one, may not exist yet when the meter starts
+// at boot. That must not take the whole meter down, so it retries quietly.
+function listenExtra(handler, port, host, name) {
+  const server = http.createServer(handler);
+  server.on('error', (e) => {
+    console.error('[meter] ' + name + ' on ' + host + ':' + port + ' not up yet (' + e.code + '), retrying in 30s');
+    setTimeout(() => listenExtra(handler, port, host, name), 30000);
+  });
+  server.listen(port, host, () => console.log('[meter] ' + name + ' on http://' + host + ':' + port));
+}
+
 loadToday();
 
 for (const a of AGENTS) {
-  listen(http.createServer(makeAgentHandler(a.id)), a.port, '127.0.0.1', a.label + ' proxy');
+  for (const host of a.hosts) {
+    const name = a.label + ' proxy';
+    if (host === '127.0.0.1' || host === 'localhost') listen(http.createServer(makeAgentHandler(a.id)), a.port, host, name);
+    else listenExtra(makeAgentHandler(a.id), a.port, host, name);
+  }
 }
 listen(http.createServer((req, res) => {
   uiRouter(req, res).catch((e) => { try { json(res, 500, { error: e.message }); } catch (_) {} });

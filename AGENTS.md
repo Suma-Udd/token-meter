@@ -57,7 +57,10 @@ Either run `node setup.js` interactively, or write `meter.config.json` directly,
 {
   "ui":       { "port": 8125, "host": "127.0.0.1", "title": "Live Tokens" },
   "upstream": { "url": "<the provider base URL you found>" },
-  "pricing":  { "inputMiss": 0.28, "inputCached": 0.028, "output": 0.42 },
+  "pricing":  {
+    "name": "<model name to show>",
+    "default": { "inputMiss": 0.15, "inputCached": 0.003, "output": 0.60 }
+  },
   "balance":  { "path": "/user/balance", "apiKeyEnv": "TOKEN_METER_API_KEY" },
   "agents": [
     { "id": "coder", "label": "Coding agent", "short": "CO", "color": "#0a84ff", "port": 8123 }
@@ -68,9 +71,14 @@ Either run `node setup.js` interactively, or write `meter.config.json` directly,
 Rules for this file:
 
 - One agent entry per agent. Every `id` unique, every `port` unique, and none of them equal to `ui.port`.
-- `pricing` is dollars per **one million** tokens, for the model the user actually runs. Look it up rather than leaving the default in. It only affects the cost display, but a wrong number here is worse than an honest guess.
-- Set `"balance": null` unless the provider has a balance endpoint you are confident about. A broken balance tile just shows a dash, but there is no reason to ship one.
+- `pricing` is dollars per **one million** tokens, for the model the user actually runs. Look it up on the provider's own pricing page rather than leaving an example in. It only affects the cost display, but a wrong number here is worse than an honest guess.
+  - If the user is on DeepSeek, copy the whole `pricing` block from `meter.config.example.json`. It has the current model table and peak hours.
+  - If the user runs more than one model at different prices, add a `models` entry per model. Keys are matched against the model name in the request, case insensitive, longest key first.
+  - Only add `peak` if the provider really charges more at certain hours. When it is set, the `default` and `models` prices are the off peak ones.
+  - The `pricing` block in the config replaces the built in one whole. It is not merged.
+- Set `"balance": null` unless the provider is DeepSeek (`/user/balance`) or OpenRouter (`/credits`). Those are the only two balance shapes the meter reads.
 - Leave `ui.host` at `127.0.0.1`.
+- Leave `hosts` out of every agent unless the user wants a second machine counted. If they do, add the exact address the other machine can reach, usually a VPN address. Never a wildcard, the meter refuses `0.0.0.0` there anyway.
 
 ### Step 4. Start it
 
@@ -120,6 +128,8 @@ curl -s http://127.0.0.1:8125/api/tokens
 
 `today.tokens` must be greater than zero, and `today.byAgent.<id>.tokens` must be greater than zero for the agent you tested. If the request succeeded but the count is still zero, the traffic did not go through the meter. Go back to step 5.
 
+Then check the price was applied the way you meant. The meter's own log line for that request ends in `rate=<key>/<band> $<cost>`. Work out the cost by hand from `today.breakdown` (cached, uncached and output tokens) and your prices. If it does not match, the `pricing` block is wrong, not the meter.
+
 Only after this passes: tell the user the URL, `http://localhost:8125`.
 
 ## What you have to build yourself
@@ -130,7 +140,9 @@ The repo deliberately ships nothing machine-specific. These are the pieces that 
 
 **The edit to the user's own agent config.** Every tool names the setting differently. You read their config in step 2, so you know where it goes.
 
-**A pricing block for their model.** The defaults are a guess from the setup wizard. Replace them with real numbers.
+**A pricing block for their model.** Only DeepSeek's prices ship with the repo. For anything else, find the real numbers for the model they run.
+
+**Counting a second machine, if they ask for it.** Add the other machine's reachable address to that agent's `hosts`, then point the agent on the other machine at `http://<that address>:<port>`. Verify from the other machine with the step 6 request.
 
 **Anything about exposing the screen.** If they want it on a phone, that is `ui.host` plus their firewall plus their local IP, and the security note in the README applies.
 
@@ -145,6 +157,11 @@ Do not invent extra features. The project is small on purpose.
 | Meter logs the request, screen shows nothing. | Browser is on a stale page. | Hard reload `http://localhost:8125`. |
 | Non-streamed requests count, streamed ones do not. | Provider stripped `stream_options.include_usage`. | Nothing to fix in this repo. Tell the user their provider does not report streamed usage. |
 | Balance tile shows a dash. | No key in the env var, or an unrecognised response shape. | Set the env var, or set `"balance": null`. |
+| Cost is off by exactly 2x at some hours. | `peak` is set for a provider without peak hours, or missing for one with them. | Fix `pricing.peak`. |
+| Log says `rate=default/...` for a model with its own price. | No `models` key matches that model name. | Add a key that is a substring of the model name. |
+| Cache cards say "Share of tracked input". | Part of today was counted before the upgrade to 1.1. | Nothing to do. It is correct from the next day. |
+| `not up yet (EADDRNOTAVAIL), retrying in 30s` | An address in `hosts` does not exist on this machine yet. | Normal while a VPN connects. If it never stops, the address is wrong. |
+| `lists "0.0.0.0" in hosts` and the meter exits. | A wildcard in `hosts`. | Replace it with the exact address. |
 | `404 not found` from a meter port | You hit the screen path on a proxy port, or the reverse. | Screen is `ui.port`. Agent traffic is an agent port. |
 | Upstream 502 in the log | The meter reached the provider and the provider failed. | Not a meter bug. Check the provider and the key. |
 
@@ -155,8 +172,8 @@ Served on `ui.port`:
 | Method | Path | Returns |
 | --- | --- | --- |
 | GET | `/` | The dashboard. |
-| GET | `/api/config` | Title, agent list with colours, whether a balance is configured. |
-| GET | `/api/tokens` | Current session and today totals, in-flight turn, tokens per minute, balance. |
+| GET | `/api/config` | Title, pricing name, agent list with colours, whether a balance is configured. |
+| GET | `/api/tokens` | Current session and today totals, each with a `breakdown` of cached input, uncached input and output (tokens and cost), per agent too. Also the in-flight turn, tokens per minute, balance, and `pricing`: the rate in force right now, in dollars per single token. |
 | GET | `/api/tokens/history?days=N` | Per day rows plus a summary. Omit `days` or pass `all` for everything. |
 | GET | `/api/tokens/stream` | SSE feed. Events: `hello`, `tick`, `reconcile`, `reset`, `dayroll`, `heartbeat`. |
 | POST | `/api/tokens/reset` | Zeroes today and the session. Destructive, and there is no undo. |
