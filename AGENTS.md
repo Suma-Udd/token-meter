@@ -80,7 +80,7 @@ Rules for this file:
   - The `pricing` block in the config replaces the built in one whole. It is not merged.
 - Set `"balance": null` unless the provider is DeepSeek (`/user/balance`) or OpenRouter (`/credits`). Those are the only two balance shapes the meter reads.
 - Leave `ui.host` at `127.0.0.1`.
-- Leave `hosts` out of every agent unless the user wants a second machine counted. If they do, add the exact address the other machine can reach, usually a VPN address. Never a wildcard, the meter refuses `0.0.0.0` there anyway.
+- Leave `hosts` out of every agent unless the user wants a second machine counted. If they do, add the exact address the other machine can reach, usually a VPN address. Never a wildcard, the meter refuses `0.0.0.0` there anyway. Tell the user that anyone who can reach that address can see their usage and reset it.
 
 ### Step 4. Start it
 
@@ -164,6 +164,9 @@ Do not invent extra features. The project is small on purpose.
 | Cache cards say "Share of tracked input". | Part of today was counted before the upgrade to 1.1. | Nothing to do. It is correct from the next day. |
 | `not up yet (EADDRNOTAVAIL), retrying in 30s` | An address in `hosts` does not exist on this machine yet. | Normal while a VPN connects. If it never stops, the address is wrong. |
 | `lists "0.0.0.0" in hosts` and the meter exits. | A wildcard in `hosts`. | Replace it with the exact address. |
+| 403 with `token meter refused this` | The meter was opened under a public name it does not know, or a website sent the request. | If the name is the user's own, add it to `allowHosts`. |
+| 413 from a meter port | The request is larger than `maxRequestMB`. | Raise it if the size is intended. |
+| Log says `stopped by the client, not counted`. | The agent hung up before the reply was done. | Nothing, if the user pressed stop. Otherwise check the agent's own timeout. |
 | `404 not found` from a meter port | You hit the screen path on a proxy port, or the reverse. | Screen is `ui.port`. Agent traffic is an agent port. |
 | Upstream 502 in the log | The meter reached the provider and the provider failed. | Not a meter bug. Check the provider and the key. |
 
@@ -178,7 +181,7 @@ Served on `ui.port`:
 | GET | `/api/tokens` | Current session and today totals, each with a `breakdown` of cached input, uncached input and output (tokens and cost), per agent too. Also the in-flight turn, tokens per minute, balance, and `pricing`: the rate in force right now, in dollars per single token. |
 | GET | `/api/tokens/history?days=N` | Per day rows plus a summary. Omit `days` or pass `all` for everything. |
 | GET | `/api/tokens/stream` | SSE feed. Events: `hello`, `tick`, `reconcile`, `reset`, `dayroll`, `heartbeat`. |
-| POST | `/api/tokens/reset` | Zeroes today and the session. Destructive, and there is no undo. |
+| POST | `/api/tokens/reset` | Zeroes today and the session. Destructive, and there is no undo. Refused when another website sends it. |
 
 Each agent port also answers `/meter/state`, `/meter/history`, `/meter/stream` and `POST /meter/reset`. Everything else on an agent port is proxied upstream.
 

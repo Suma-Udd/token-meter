@@ -5,7 +5,7 @@ Everything needed to install, configure, debug or change Token Meter without rea
 - Doing a fresh install for a user? Follow the checklist in [AGENTS.md](../AGENTS.md) and come back here for detail.
 - Explaining it to a person? Use the [plain guide](GUIDE.md).
 
-Describes version 1.1.0. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
+Describes version 1.2.0. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
 
 1. [Facts to hold on to](#1-facts-to-hold-on-to)
 2. [Files](#2-files)
@@ -110,6 +110,8 @@ Leaving a section out therefore means "use the default", not "turn it off":
 | `pricing` | DeepSeek | See [Pricing](#7-pricing). `null` prices everything at zero. |
 | `balance.path` | `"/user/balance"` | Requested relative to `upstream.url`. |
 | `balance.apiKeyEnv` | `"TOKEN_METER_API_KEY"` | The **name** of an environment variable, not the key. |
+| `allowHosts` | `[]` | Extra names accepted in the `Host` header. See [Security model](#13-security-model). |
+| `maxRequestMB` | `256` | Largest request body. A larger one gets a 413. |
 | `agents[].id` | `agent-1`, `agent-2`, ... | Unique. History is stored under it, so treat it as permanent. |
 | `agents[].port` | required | Unique, 1 to 65535. |
 | `agents[].label` | the id | Display name. Safe to change. |
@@ -120,7 +122,7 @@ Leaving a section out therefore means "use the default", not "turn it off":
 Details that catch people out:
 
 - **`hosts` replaces the default.** With `["100.64.0.12"]` alone, the agent on the same machine can no longer connect through `127.0.0.1`. List both.
-- `0.0.0.0`, `::`, `*` and an empty string are refused in `hosts`. Never look for another spelling to get past that check.
+- `0.0.0.0`, `::`, `*` and an empty string are refused in `hosts`, in every spelling (`0`, `::0` and so on).
 - The wizard stops at eight agents. `meter.js` has no limit, but colours repeat after eight.
 - The wizard makes each `id` from the agent's name. Two agents with the same name, or two names without any Latin letters or digits, get the same id, and the meter then refuses to start. Edit the `id` values by hand.
 
@@ -140,13 +142,15 @@ client --> agent port --> handleProxy() --> forward() --> upstream
                                addUsage() --> persist() + broadcast()
 ```
 
+**Checks.** Before anything else, `blocked()` looks at the `Host` header and `blindPost()` at where a proxied `POST` comes from. A refused request gets a 403 that says why. See [Security model](#13-security-model).
+
 **Routing.** On an agent port, a path starting with `/meter/` is answered by the meter. Every other path goes upstream.
 
 **What counts as chat.** A `POST` whose path ends in `/chat/completions`, with or without a trailing slash. Everything else is passed through uncounted, including `/responses`, `/completions`, `/embeddings` and Anthropic's `/messages`.
 
 **Path.** If `upstream.url` ends in a prefix such as `/v1`, the prefix is added unless the client already sent it. With `https://api.openai.com/v1` as upstream, both `/chat/completions` and `/v1/chat/completions` arrive as `/v1/chat/completions`. If the upstream has no prefix, the path is sent as is.
 
-**Body.** The request is read in full before it is forwarded. It is changed in one case only, a chat request with `"stream": true`: `stream_options.include_usage` is set to `true`, other `stream_options` are kept, and the JSON is written out again. A body that is not valid JSON is forwarded untouched.
+**Body.** The request is read in full before it is forwarded, up to `maxRequestMB`. It is changed in one case only, a chat request with `"stream": true`: `stream_options.include_usage` is set to `true`, other `stream_options` are kept, and the JSON is written out again. A body that is not valid JSON is forwarded untouched.
 
 **Headers.** All request headers are forwarded, `Authorization` included, except:
 
@@ -160,7 +164,7 @@ On the way back, `content-length`, `transfer-encoding` and `connection` are remo
 
 **Errors.** If the upstream cannot be reached, the client gets a 502 with `{"error":{"message":"token meter upstream error: ..."}}`. An error answer from the provider is passed through unchanged, and is not counted because it carries no `usage`. The meter sets no timeout on proxied requests and never retries them.
 
-**Client disconnects.** If the client goes away while a reply is running, the upstream request is **not** cancelled. It runs to its end and is counted in full.
+**Client disconnects.** If the client goes away while a reply is running, the upstream request is cancelled. No usage ever arrives for it, so it is **not counted**, and the log says `stopped by the client, not counted` with the estimate at that point. One exception: if the provider had already sent a `finish_reason`, the text is complete and only the usage is missing, so the meter waits up to 5 seconds for it and counts the reply. Some clients hang up at exactly that moment.
 
 ## 6. Accounting
 
@@ -180,13 +184,14 @@ cost = cacheHit * cachedRate + cacheMiss * inputRate + output * outputRate
 
 It adds the result to four places: `session` and `today`, each overall and per agent.
 
+- `amount()` cleans every number first. Text, negative numbers and anything that is not finite count as 0.
 - Reasoning tokens are not split out. They count as output if the provider includes them in `completion_tokens`, which is the usual convention.
 - Prices for writing to a cache are not modelled. Those tokens are priced as uncached input.
 - For streams, the last chunk with a `usage` object wins.
 
 **Live estimate.** While streaming, the characters in `content`, `reasoning_content` and tool call arguments are added up and multiplied by `EST_PER_CHAR` (0.3). It covers output only. The input is added when the reply ends.
 
-**Log line.** One per counted request. `diff` is official output minus the estimate and only appears for streams:
+**Log line.** One per counted request. Control characters in the model name are replaced with `?` and the name is cut at 120 characters. `diff` is official output minus the estimate and only appears for streams:
 
 ```
 [meter] 2026-12-21T12:00:00.000Z coder deepseek-v4-flash prompt=1000000 completion=100000 total=1100000 cacheHit=900000 rate=deepseek-flash/offpeak $0.077700 diff=+99967
@@ -284,6 +289,8 @@ On the screen port:
 | POST | `/api/tokens/reset` | Zeroes today. **No undo.** |
 
 On every agent port, and on the screen port too: `GET /meter/state`, `GET /meter/history`, `GET /meter/stream`, `POST /meter/reset`. They match the routes above, except that `/meter/state` has no balance.
+
+Both resets answer 403 if the request has an `Origin` header that does not match its `Host`. `curl` sends no `Origin`, so it works as before.
 
 ### `GET /api/tokens`
 
@@ -386,9 +393,10 @@ curl -s http://127.0.0.1:8125/api/tokens     # did the count move
 Then follow this order:
 
 1. **No answer on the screen port.** The meter is not running, or uses another port. Start it and read the output.
-2. **It answers, but there is no log line after a request.** Three possible causes:
+2. **It answers, but there is no log line after a request.** Four possible causes:
    - The traffic goes around the meter. Check the agent's base URL and restart the agent.
    - The path is not `/chat/completions`. Such requests are proxied but not counted, and not logged.
+   - The agent hung up before the reply was done. The log says `stopped by the client`. If nobody pressed stop, look at the agent's timeout.
    - The reply had no `usage`. Watch the event stream: `reconcile` with `"official":null` confirms it.
 3. **There is a log line, but the wrong agent moved.** The agents' ports are swapped or shared.
 4. **There is a log line, but the cost is wrong.** Read `rate=` in it. It shows which price and band were used.
@@ -402,6 +410,9 @@ Then follow this order:
 | 502 with `token meter upstream error` | The meter could not reach the provider. | Check `upstream.url` and the network. |
 | 401 or 403 | Comes from the provider. | Check the key in the agent. The meter does not add one. |
 | 404 from the provider | Usually a missing or wrong prefix in `upstream.url`. | Use the exact base URL from the provider's docs. |
+| 403 with `token meter refused this: it does not answer to the name` | The meter was opened under a public name. | If the name is the user's own, add it to `allowHosts`. |
+| 403 with `a website sent it` or `a reset has to come from` | Another website sent the request. | Nothing, that is the check doing its job. |
+| 413 | The body is larger than `maxRequestMB`. | Raise it if the size is intended. |
 | `{"error":"not found"}` | Agent traffic was sent to the screen port. | Use the agent's port. |
 | `{"error":"not a meter endpoint"}` | Unknown `/meter/` path, or a `GET` on `/meter/reset`. | Check path and method. |
 | Costs appear for a provider that is not DeepSeek and nobody set prices | `pricing` was left out. | Add a `pricing` block. |
@@ -415,7 +426,7 @@ Then follow this order:
 
 ## 13. Security model
 
-There is no login on any port. Access is controlled only by which address each port listens on.
+There is no login on any port. Access is controlled by which address each port listens on, plus checks that keep websites out.
 
 | Someone who can reach | Can do |
 | --- | --- |
@@ -423,21 +434,23 @@ There is no login on any port. Access is controlled only by which address each p
 | An agent port | Send requests upstream with their own key. See usage. Reset today. If the upstream needs no key, use it freely. |
 
 - Defaults are loopback only. `ui.host` and `hosts` are the only settings that widen this.
-- Requests are not checked for where they come from. A web page open in a browser on the same machine can trigger a reset, even with default settings. Past days and keys are out of its reach.
+- **Host check**, on every port (`hostAllowed()`). The `Host` header has to be an IP address, a name without a dot, a name ending in `.localhost`, `.local`, `.lan`, `.internal`, `.home.arpa` or `.ts.net`, or a name listed in `ui.host`, `hosts` or `allowHosts`. This stops a website that points its own domain at your machine (DNS rebinding). Never add a name the user does not own.
+- **Reset check** (`fromOtherSite()`). A reset with an `Origin` other than the meter's own is refused.
+- **Provider check** (`blindPost()`). A `POST` from a public website is only forwarded with an `Authorization` header or as `application/json`, because for those the browser asks the provider for permission first. This matters for providers without a key, such as Ollama. Web apps on a local address are not affected.
+- These checks are about browsers. They are not a login, and a program on a network you opened up can simply not send those headers.
 - Traffic to the meter is plain http, so the `Authorization` header is readable on the way. Across machines, use an encrypted private network.
 - Never forward these ports to the internet.
-- Request bodies have no size limit.
-- A key for the balance tile belongs in the environment. If you put one in a service file, make sure only the user can read that file.
+- Request bodies are limited to `maxRequestMB` each. There is no limit on how many arrive at once.
+- A key for the balance tile belongs in the environment. If you put one in a service file, make sure only the user can read that file. `install/token-meter.service` shows how with a separate file.
 
 ## 14. Known limits
 
 | Limit | Consequence |
 | --- | --- |
-| Stopping a reply in the client does not stop it upstream. | The provider finishes the reply, may bill it, and it is counted in full. |
+| A reply the client stopped is not counted. | The provider reports usage only at the end. It may still bill the part that was done, so the total is slightly too low. |
 | `inFlight` holds one request. | With several streams at once, the live number follows whichever sent text last, and `inFlight` can be `null` while another still runs. Final totals are correct. |
 | Streams without a usage chunk are not counted. | The total is too low for providers that ignore `include_usage`. |
 | Only `/chat/completions` is counted. | No Anthropic Messages API and no OpenAI Responses API. |
-| `usage` values are trusted as they come. | A provider sending malformed numbers can spoil today's total. |
 | Holidays are not modelled. | DeepSeek treats Chinese public holidays as off peak, so cost is slightly too high on those days. |
 | No budget or limit. | The meter only measures. |
 
@@ -544,5 +557,7 @@ Worth checking after a change:
 - a flat 1.0 `pricing` block still works
 - a day file without `breakdown` still loads and keeps its totals
 - today's total survives a restart
+- hanging up in the middle of a stream closes the request at the provider, and `requests` does not go up
+- a reset with `-H 'Origin: https://example.com'` gets a 403, and the Reset button still works
 - with `/v1` in `upstream.url`, the provider never receives `/v1/v1/`
 - the screen has no console errors and no sideways scrolling at phone width

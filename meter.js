@@ -71,6 +71,12 @@ const DEFAULTS = {
     { id: 'agent-a', label: 'Agent A', short: 'A', color: '#0a84ff', port: 8123 },
     { id: 'agent-b', label: 'Agent B', short: 'B', color: '#ff9f0a', port: 8124 },
   ],
+  // Extra names the meter may be opened under, on top of the local ones that
+  // hostAllowed() accepts by itself. Only needed for a real domain name.
+  allowHosts: [],
+  // The largest request body the meter accepts, in megabytes. A body is held in
+  // memory before it is forwarded, so this should not be unlimited.
+  maxRequestMB: 256,
 };
 
 function deepMerge(base, over) {
@@ -89,6 +95,17 @@ function die(msg) {
   console.error('[meter] ' + msg);
   process.exit(1);
 }
+
+// The host part of an address or of a Host header, in one normal spelling, so
+// "0", "0x0" and "0.0.0.0" all come out the same. Null if it is not a host.
+function plainHost(h) {
+  h = String(h).trim();
+  const isV6 = h.indexOf(':') !== h.lastIndexOf(':') && h[0] !== '[';
+  if (isV6) h = '[' + h.replace(/%.*$/, '') + ']';
+  try { return new URL('http://' + h).hostname.replace(/\.$/, '') || null; } catch (e) { return null; }
+}
+
+const WILDCARDS = ['0.0.0.0', '[::]', '[::ffff:0:0]'];
 
 function loadConfig() {
   const file = process.env.TOKEN_METER_CONFIG || path.join(ROOT, 'meter.config.json');
@@ -123,9 +140,10 @@ function loadConfig() {
     // Extra addresses this agent's port also listens on, for example a VPN
     // address so a second machine can count under the same agent. Wildcards are
     // refused on purpose: a proxy port should never answer the whole network.
-    const hosts = Array.isArray(a.hosts) && a.hosts.length ? a.hosts.map(String) : ['127.0.0.1'];
+    const hosts = Array.isArray(a.hosts) && a.hosts.length ? a.hosts.map((h) => String(h).trim()) : ['127.0.0.1'];
     for (const h of hosts) {
-      if (h === '0.0.0.0' || h === '::' || h === '' || h === '*') {
+      const plain = plainHost(h);
+      if (!plain || plain === '*' || WILDCARDS.indexOf(plain) >= 0) {
         die('agent "' + id + '" lists "' + h + '" in hosts. Name the exact address instead.');
       }
     }
@@ -149,6 +167,12 @@ function loadConfig() {
     prefix: u.pathname.replace(/\/+$/, ''),
   };
   cfg.pricing = normalizePricing(cfg.pricing);
+
+  if (!Array.isArray(cfg.allowHosts)) die('"allowHosts" has to be a list of names.');
+  cfg.allowHosts = new Set(cfg.allowHosts.concat(cfg.ui.host, ...cfg.agents.map((a) => a.hosts))
+    .map(plainHost).filter(Boolean));
+  if (!(Number(cfg.maxRequestMB) > 0)) die('"maxRequestMB" has to be a number above 0.');
+  cfg.maxRequestBytes = Number(cfg.maxRequestMB) * 1024 * 1024;
   return cfg;
 }
 
@@ -236,6 +260,13 @@ function blankBreakdown() {
   return b;
 }
 
+// A usable token count or cost. Anything else, such as text, a negative number
+// or NaN, becomes 0 so it can never get into a total.
+function amount(v) {
+  const n = typeof v === 'number' || typeof v === 'string' ? Number(v) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function readBreakdown(b) {
   if (!b || typeof b !== 'object') return blankBreakdown();
   const out = blankBreakdown();
@@ -267,9 +298,9 @@ function loadToday() {
     const j = JSON.parse(fs.readFileSync(dayFile(), 'utf8'));
     if (j && j.totals && j.date === state.todayDate) {
       const t = blankTotals();
-      t.tokens   = j.totals.tokens   || 0;
-      t.cost     = j.totals.cost     || 0;
-      t.requests = j.totals.requests || 0;
+      t.tokens   = amount(j.totals.tokens);
+      t.cost     = amount(j.totals.cost);
+      t.requests = amount(j.totals.requests);
       t.breakdown = readBreakdown(j.totals.breakdown);
       // Only agents still named in the config are carried forward, so renaming
       // one does not resurrect a ghost series on the chart.
@@ -277,7 +308,7 @@ function loadToday() {
         const a = j.totals.byAgent && j.totals.byAgent[id];
         if (a) {
           t.byAgent[id] = {
-            tokens: a.tokens || 0, cost: a.cost || 0, requests: a.requests || 0,
+            tokens: amount(a.tokens), cost: amount(a.cost), requests: amount(a.requests),
             breakdown: readBreakdown(a.breakdown),
           };
         }
@@ -321,13 +352,13 @@ function dayRow(date, t) {
   const byAgent = {};
   for (const id of IDS) {
     const a = t && t.byAgent && t.byAgent[id];
-    byAgent[id] = { tokens: (a && a.tokens) || 0, cost: (a && a.cost) || 0 };
+    byAgent[id] = { tokens: amount(a && a.tokens), cost: amount(a && a.cost) };
   }
   return {
     date,
-    tokens:    (t && t.tokens)   || 0,
-    cost:      (t && t.cost)     || 0,
-    requests:  (t && t.requests) || 0,
+    tokens:    amount(t && t.tokens),
+    cost:      amount(t && t.cost),
+    requests:  amount(t && t.requests),
     breakdown: (t && t.breakdown) ? readBreakdown(t.breakdown) : null,
     byAgent,
   };
@@ -406,13 +437,13 @@ function broadcast(event, data) {
 /* ---------- token accounting ---------- */
 
 function addUsage(tag, usage, model, when) {
-  const prompt     = usage.prompt_tokens     || 0;
-  const completion = usage.completion_tokens || 0;
-  const total      = usage.total_tokens || (prompt + completion);
+  const prompt     = amount(usage.prompt_tokens);
+  const completion = amount(usage.completion_tokens);
+  const total      = amount(usage.total_tokens) || (prompt + completion);
   // Providers report cached prompt tokens under two different names.
   let cacheHit = usage.prompt_cache_hit_tokens;
   if (cacheHit == null && usage.prompt_tokens_details) cacheHit = usage.prompt_tokens_details.cached_tokens;
-  cacheHit = Math.min(cacheHit || 0, prompt);
+  cacheHit = Math.min(amount(cacheHit), prompt);
   const inputMiss = Math.max(0, prompt - cacheHit);
   const priced = priceFor(model, when || new Date());
   const hitCost  = cacheHit   * priced.rate.hit;
@@ -455,10 +486,12 @@ function parseSSELine(line, turn) {
   if (!data || data === '[DONE]') return;
   let obj;
   try { obj = JSON.parse(data); } catch (e) { return; }
+  if (!obj || typeof obj !== 'object') return;
 
   if (obj.usage) turn.usage = obj.usage;             // the final usage chunk
 
   const ch = obj.choices && obj.choices[0];
+  if (ch && ch.finish_reason) turn.finished = true;  // the text is complete, only usage is left
   if (ch && ch.delta) {
     const d = ch.delta;
     let add = '';
@@ -466,7 +499,7 @@ function parseSSELine(line, turn) {
     if (typeof d.reasoning_content === 'string') add += d.reasoning_content;
     if (Array.isArray(d.tool_calls)) {
       for (const tc of d.tool_calls) {
-        if (tc.function && typeof tc.function.arguments === 'string') add += tc.function.arguments;
+        if (tc && tc.function && typeof tc.function.arguments === 'string') add += tc.function.arguments;
       }
     }
     if (add) {
@@ -496,7 +529,8 @@ function finalizeStream(turn) {
   } else {
     // The stream finished without a usage chunk, so include_usage was absent or
     // the provider stripped it. Clear the live estimate rather than leaving it
-    // stuck on the screen.
+    // stuck on the screen. The same goes for a reply the client stopped: the
+    // provider never says what it used, and an estimate is not stored as fact.
     broadcast('reconcile', {
       agent: turn.tag, sign: '0', delta: 0, official: null,
       session: state.session, today: state.today, tokensPerMin: tokensPerMin(),
@@ -518,12 +552,65 @@ function finalizeNonStream(tag, model, bodyBuf, startedAt) {
   log(tag, model, u, null);
 }
 
+function logStopped(turn) {
+  console.log('[meter] ' + new Date().toISOString() + ' ' + turn.tag + ' ' + (turn.model || '?') +
+    ' stopped by the client, not counted' + (turn.estTokens ? ', about ' + turn.estTokens + ' output tokens had arrived' : ''));
+}
+
 function log(tag, model, u, diff) {
   const d = diff == null ? '' : ' diff=' + (diff >= 0 ? '+' : '') + diff;
   console.log('[meter] ' + new Date().toISOString() + ' ' + tag + ' ' + (model || '?') +
     ' prompt=' + u.prompt + ' completion=' + u.completion + ' total=' + u.total +
     ' cacheHit=' + u.cacheHit + ' rate=' + (u.pricedAs || 'default') + '/' + (u.band || 'flat') +
     ' $' + u.cost.toFixed(6) + d);
+}
+
+/* ---------- who may ask ---------- */
+
+// There is no password, so the browser is the way in for an outsider: a page
+// the user happens to open can send requests to this machine. Two checks close
+// that door. Programs such as curl or an agent send no Origin and are not
+// affected by the second one.
+
+// Names an outsider cannot register and point at this machine.
+const LOCAL_NAME = /^[^.]+$|\.(localhost|local|lan|internal|home\.arpa|ts\.net)$/;
+
+// Is this the name of a local machine? A public name means a website has
+// pointed its own domain at this machine to get around the browser's rules.
+function hostAllowed(host) {
+  const h = plainHost(host);
+  if (!h) return false;
+  return h[0] === '[' || /^[\d.]+$/.test(h) || LOCAL_NAME.test(h) || CFG.allowHosts.has(h);
+}
+
+// Did a page from somewhere else send this? A browser names the page it came
+// from in Origin, "null" if it will not say.
+function fromOtherSite(req) {
+  const origin = req.headers.origin;
+  if (origin === undefined) return false;
+  try { return new URL(origin).host !== new URL('http://' + req.headers.host).host; } catch (e) { return true; }
+}
+
+function refuse(res, why) {
+  json(res, 403, { error: { message: 'token meter refused this: ' + why } });
+}
+
+// Answers the request and returns true if it must not go any further.
+function blocked(req, res) {
+  const host = req.headers.host;
+  if (host && !hostAllowed(host)) {
+    refuse(res, 'it does not answer to the name "' + host + '". If that name is yours, add it to allowHosts in meter.config.json.');
+    return true;
+  }
+  return false;
+}
+
+// A public website may only reach the provider through here the way the
+// provider allows: with a key, or as JSON, which makes the browser ask first.
+function blindPost(req) {
+  if (req.method !== 'POST' || !fromOtherSite(req) || req.headers.authorization) return false;
+  if (/^application\/json\b/i.test(req.headers['content-type'] || '')) return false;
+  try { return !hostAllowed(new URL(req.headers.origin).host); } catch (e) { return true; }
 }
 
 /* ---------- proxy ---------- */
@@ -538,9 +625,17 @@ function upstreamPath(reqUrl) {
 }
 
 function handleProxy(tag, req, res) {
-  const chunks = [];
-  req.on('data', (c) => chunks.push(c));
-  req.on('end', () => forward(tag, req, res, Buffer.concat(chunks)));
+  if (blindPost(req)) return refuse(res, 'a website sent it.');
+  let chunks = [], size = 0;
+  req.on('data', (c) => {
+    if (!chunks) return;                             // already refused, drop the rest
+    size += c.length;
+    if (size <= CFG.maxRequestBytes) { chunks.push(c); return; }
+    chunks = null;
+    res.setHeader('connection', 'close');
+    json(res, 413, { error: { message: 'token meter: the request is larger than maxRequestMB (' + CFG.maxRequestMB + ')' } });
+  });
+  req.on('end', () => { if (chunks) forward(tag, req, res, Buffer.concat(chunks)); });
   req.on('error', () => { try { res.destroy(); } catch (e) {} });
 }
 
@@ -554,7 +649,8 @@ function forward(tag, req, res, body) {
   if (isChat && body.length) {
     try {
       const j = JSON.parse(body.toString('utf8'));
-      model = j.model || null;
+      // It ends up in the log and on the screen, so no line breaks or control codes.
+      if (typeof j.model === 'string') model = j.model.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, '?').slice(0, 120) || null;
       streaming = j.stream === true;
       if (streaming) {
         j.stream_options = Object.assign({}, j.stream_options, { include_usage: true });
@@ -568,6 +664,8 @@ function forward(tag, req, res, body) {
   headers['host'] = UP.hostname + (UP.port === 443 || UP.port === 80 ? '' : ':' + UP.port);
   if (isChat) headers['accept-encoding'] = 'identity';   // keep SSE and JSON parseable
   if (body.length) headers['content-length'] = Buffer.byteLength(body);
+
+  const turn = { tag, model, startedAt: reqStart, estChars: 0, estTokens: 0, done: false, finished: false, stopped: false };
 
   const driver = UP.protocol === 'https:' ? https : http;
   const ureq = driver.request({
@@ -584,8 +682,6 @@ function forward(tag, req, res, body) {
     res.writeHead(ures.statusCode || 502, outHeaders);
 
     const ct = ures.headers['content-type'] || '';
-    const turn = { tag, model, startedAt: reqStart, estChars: 0, estTokens: 0, done: false };
-
     if (isChat && streaming && /event-stream/.test(ct)) {
       state.inFlight = { agent: tag, model, estTokens: 0 };
       let buf = '';
@@ -606,16 +702,31 @@ function forward(tag, req, res, body) {
       ures.on('end',   () => { res.end(); finalizeNonStream(tag, model, Buffer.concat(out), reqStart); });
       ures.on('error', () => { try { res.end(); } catch (e) {} });
     } else {
+      ures.on('error', () => res.destroy());
       ures.pipe(res);
     }
   });
 
   ureq.on('error', (e) => {
+    if (turn.stopped) return;                        // we hung up ourselves, see below
     console.error('[meter] upstream error: ' + e.message);
     try { res.writeHead(502, { 'content-type': 'application/json' }); } catch (_) {}
     try { res.end(JSON.stringify({ error: { message: 'token meter upstream error: ' + e.message } })); } catch (_) {}
   });
-  req.on('aborted', () => { try { ureq.destroy(); } catch (e) {} });
+
+  // The client hung up, for example because the user pressed stop. Hang up on
+  // the provider too, or it keeps writing a reply nobody reads and bills for it.
+  // If the text was already complete, wait a moment for the usage that follows.
+  res.on('close', () => {
+    if (res.writableFinished) return;
+    const hangUp = () => {
+      turn.stopped = true;
+      if (isChat && !turn.done && !turn.usage) logStopped(turn);
+      ureq.destroy();
+    };
+    if (turn.finished && !turn.done) setTimeout(() => { if (!turn.done) hangUp(); }, 5000).unref();
+    else hangUp();
+  });
 
   if (body.length) ureq.write(body);
   ureq.end();
@@ -694,6 +805,12 @@ function json(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
+function handleReset(req, res) {
+  if (fromOtherSite(req)) return refuse(res, 'a reset has to come from the meter\'s own screen.');
+  doReset();
+  return json(res, 200, { ok: true, state: meterState() });
+}
+
 function doReset() {
   // Zero everything but keep today's date, so it does not trigger a day roll.
   state.session       = blankTotals();
@@ -710,7 +827,7 @@ function doReset() {
 function daysParam(url) {
   const q = url.indexOf('?') >= 0 ? url.slice(url.indexOf('?') + 1) : '';
   const m = /(?:^|&)days=([^&]*)/.exec(q);
-  if (m && m[1] && m[1] !== 'all') return decodeURIComponent(m[1]);
+  if (m && m[1] !== 'all') return m[1];
   return null;
 }
 
@@ -731,10 +848,7 @@ function meterRouter(req, res) {
   if (url === '/meter/state')   return json(res, 200, meterState());
   if (url === '/meter/history') { rollIfNewDay(); return json(res, 200, history(daysParam(req.url))); }
   if (url === '/meter/stream')  return openStream(req, res);
-  if (url === '/meter/reset' && req.method === 'POST') {
-    doReset();
-    return json(res, 200, { ok: true, state: meterState() });
-  }
+  if (url === '/meter/reset' && req.method === 'POST') return handleReset(req, res);
   return json(res, 404, { error: 'not a meter endpoint' });
 }
 
@@ -752,6 +866,7 @@ function publicConfig() {
 }
 
 async function uiRouter(req, res) {
+  if (blocked(req, res)) return;
   const url = req.url.split('?')[0];
 
   if (url === '/' || url === '/index.html') {
@@ -778,10 +893,7 @@ async function uiRouter(req, res) {
 
   if (url === '/api/tokens/stream' && req.method === 'GET') return openStream(req, res);
 
-  if (url === '/api/tokens/reset' && req.method === 'POST') {
-    doReset();
-    return json(res, 200, { ok: true, state: meterState() });
-  }
+  if (url === '/api/tokens/reset' && req.method === 'POST') return handleReset(req, res);
 
   if (url.indexOf('/meter/') === 0) return meterRouter(req, res);
 
@@ -792,6 +904,7 @@ async function uiRouter(req, res) {
 
 function makeAgentHandler(tag) {
   return (req, res) => {
+    if (blocked(req, res)) return;
     if (req.url.split('?')[0].indexOf('/meter/') === 0) return meterRouter(req, res);
     return handleProxy(tag, req, res);
   };

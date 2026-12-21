@@ -214,18 +214,18 @@ There is no password. With the normal settings only your own computer can connec
 Two settings let other devices in. Know what each one opens before you use it:
 
 - **`ui.host` set to `0.0.0.0`** lets anyone on your network open the screen, see your usage and your balance, and press Reset.
-- **`hosts` on an agent** lets anyone who can reach that address send requests through the meter, and also see your usage and reset it. They need their own API key, unless your provider does not ask for one, as with a local model. Then they can use your model for free.
+- **`hosts` on an agent** lets anyone who can reach that address send requests through the meter, and also see your usage and reset it. To send requests they need their own API key, unless your provider does not ask for one, as with a local model. Then they can use your model for free.
 
 Also, the connection between your agent and the meter is not encrypted. On one computer that does not matter. Between two computers it does, because your API key travels on it. Use a private network that encrypts traffic, such as Tailscale, and never open these ports to the internet.
 
-One more limit, even with the normal settings: the meter does not check who is asking for a reset. A web page open in a browser on the same computer could trigger one. That would clear today's count. It could not touch earlier days or your key.
+Websites you visit are kept out. A page open in your browser cannot reset your count or read your usage, because the meter checks where such a request comes from. It also only answers to local names and addresses. If you open it through a domain name of your own, add that name to `allowHosts` in the config.
 
 ## What it does not do
 
 - **It does not limit anything.** It counts spending. It will not stop an agent that spends too much.
 - **It does not see traffic that skips it.** If an agent still uses the provider's own address, the meter knows nothing about it.
 - **It does not look backwards.** Counting begins when you start using it.
-- **It does not stop a reply you cancelled.** If you press stop in your agent, the meter keeps the request to the provider open until the reply is finished. You may pay for the rest of that reply, and it is counted.
+- **It does not count a reply you stopped.** If you press stop in your agent, the meter hangs up on the provider too, so the rest is not written at your cost. But the provider only reports the token count at the end, so for a stopped reply there is no real number to save. You may still pay for the part that was already done, which makes your bill slightly higher than the meter says.
 - **It does not understand Anthropic's own API format.** It needs the OpenAI style that most providers offer. Claude works through a gateway that speaks that style.
 - **It only counts chat.** Embeddings, images and so on still work, they are just not counted.
 
@@ -240,6 +240,8 @@ Look at the meter's own window first. Every counted request prints a line there,
 **Your agent says it cannot connect.** The meter is not running, or the port is wrong. If your agent runs inside a container such as Docker, `127.0.0.1` means the container and not your computer, so it needs a different address.
 
 **Your agent works, but only some requests are counted.** Your provider may not report usage for replies that arrive bit by bit. The meter never makes up a number, so it counts nothing for those.
+
+**You see "token meter refused this".** The message says why. Usually you opened the meter through a domain name it does not know. Add the name to `allowHosts` in `meter.config.json` and restart.
 
 **The cost is wrong.** Compare the prices in `meter.config.json` with your provider's price page. They must be per **one million** tokens. If you left the `pricing` part out completely, the meter is using DeepSeek's prices.
 
