@@ -6,6 +6,8 @@ You point your AI agent at a local port instead of at your provider. The meter p
 
 One file, no dependencies, no build step, no account, no telemetry. Node 18 or newer is the only requirement.
 
+Want the whole story? Read [how Token Meter works](docs/GUIDE.md), written for people, or the [technical reference](docs/REFERENCE.md), written for coding agents and anyone changing the code.
+
 ![The main screen](docs/screenshot.png)
 
 ## Why
@@ -195,7 +197,7 @@ This is what the layout was built for. An old phone on a stand, plugged in, show
 2. Find your computer's local address, something like `192.168.1.40`.
 3. Open `http://192.168.1.40:8125` on the phone and tap Fullscreen.
 
-The page requests a screen wake lock, so it will not dim on browsers that support it. The layout is height aware and has been checked on wide phone screens, tablets in both orientations, and desktop.
+The page asks the browser to keep the screen on, but browsers only allow that on `localhost` or over https. On a phone opening a plain `http://` address, turn off the phone's own screen timeout instead. The layout is height aware and has been checked on wide phone screens, tablets in both orientations, and desktop.
 
 ## Security
 

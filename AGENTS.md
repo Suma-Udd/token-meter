@@ -10,6 +10,8 @@ A metering proxy plus a live screen. It sits between the user's AI agents and an
 
 Two files matter: `meter.js` is the whole server, `ui/index.html` is the whole screen. No dependencies, no build step. Node 18 or newer.
 
+This file is the setup checklist. For everything behind it (every config key, the request path, the API, a full diagnosis order, how to test without spending money) read `docs/REFERENCE.md`. If the user wants to understand the tool, point them to `docs/GUIDE.md`.
+
 ## Rules
 
 Follow these. They are here because getting them wrong is either annoying or unsafe.
@@ -158,7 +160,7 @@ Do not invent extra features. The project is small on purpose.
 | Non-streamed requests count, streamed ones do not. | Provider stripped `stream_options.include_usage`. | Nothing to fix in this repo. Tell the user their provider does not report streamed usage. |
 | Balance tile shows a dash. | No key in the env var, or an unrecognised response shape. | Set the env var, or set `"balance": null`. |
 | Cost is off by exactly 2x at some hours. | `peak` is set for a provider without peak hours, or missing for one with them. | Fix `pricing.peak`. |
-| Log says `rate=default/...` for a model with its own price. | No `models` key matches that model name. | Add a key that is a substring of the model name. |
+| Log says `rate=<pricing.name>/...` or `rate=default/...` for a model with its own price. | No `models` key matches that model name. | Add a key that is a substring of the model name. |
 | Cache cards say "Share of tracked input". | Part of today was counted before the upgrade to 1.1. | Nothing to do. It is correct from the next day. |
 | `not up yet (EADDRNOTAVAIL), retrying in 30s` | An address in `hosts` does not exist on this machine yet. | Normal while a VPN connects. If it never stops, the address is wrong. |
 | `lists "0.0.0.0" in hosts` and the meter exits. | A wildcard in `hosts`. | Replace it with the exact address. |
