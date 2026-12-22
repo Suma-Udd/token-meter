@@ -932,6 +932,7 @@
 
   function renderHistory(){
     if (!hist || !Array.isArray(hist.days)) return;
+    if (!fresh) $('sheet').classList.remove('fresh');   // an update must not replay the build up
     renderSpark();
     renderTrend();
     renderStats();
@@ -1368,7 +1369,7 @@
     $('sheet').classList.add('open');
     movePill();
     fresh = true;
-    if (hist){ renderHistory(); setTimeout(loadHistory, 1200); }   // what is known now, the news after
+    if (hist){ renderHistory(); setTimeout(loadHistory, 2000); }   // what is known now, the news after
     else loadHistory();
   }
   function movePill(){
