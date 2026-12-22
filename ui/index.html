@@ -15,13 +15,13 @@
     --accent:#0a84ff;
     --green:#30d158;
     --red:#ff453a;
+    --out:cubic-bezier(.2,.8,.2,1);          /* arrives fast, settles softly */
+    --spring:cubic-bezier(.2,.9,.3,1.25);    /* a touch of overshoot, for small things */
   }
   *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
   html,body{height:100%}
   body{
-    background:
-      radial-gradient(120% 90% at 50% -10%, rgba(10,132,255,.10), transparent 60%),
-      var(--bg);
+    background:var(--bg);
     color:var(--fg);
     font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,system-ui,sans-serif;
     -webkit-font-smoothing:antialiased;
@@ -42,8 +42,10 @@
   .actions{display:flex;align-items:center;gap:8px}
   .fsbtn{appearance:none;background:var(--tile);border:1px solid var(--hair);color:var(--muted);
     border-radius:999px;padding:7px 14px;font-size:12px;letter-spacing:.05em;cursor:pointer;font-weight:600;
-    transition:color .2s,border-color .2s,background .2s,transform .1s}
-  .fsbtn:active{transform:scale(.96)}
+    transition:color .25s,border-color .25s,background .25s,transform .25s var(--spring)}
+  .fsbtn > span{display:inline-block}
+  .fsbtn:active{transform:scale(.92)}
+  .fsbtn.on{color:var(--fg);border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.10)}
   .fsbtn.arm{color:var(--red);border-color:rgba(255,69,58,.5);background:rgba(255,69,58,.12)}
 
   /* ---- hero ---- */
@@ -58,17 +60,27 @@
     font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
     /* height aware, so the footer always fits no matter the screen shape */
     font-size:clamp(48px,min(16vw,32vh),280px);
-    transition:color .25s ease, text-shadow .25s ease;
+    transition:color .25s ease, filter .35s ease;
   }
   /* A correction haloes the number, it does not repaint it. At 200px a solid red
      count reads as a failure, when all that happened is the estimate moved a little. */
-  .count.up{text-shadow:0 0 40px rgba(48,209,88,.42)}
-  .count.down{text-shadow:0 0 40px rgba(255,69,58,.42)}
+  .count.up{filter:drop-shadow(0 0 20px rgba(48,209,88,.42))}
+  .count.down{filter:drop-shadow(0 0 20px rgba(255,69,58,.42))}
+  /* Each digit is a window onto two stacked digits, the current one and the next,
+     and the pair slides up as the count passes. Commas stay outside the windows. */
+  .count{display:flex}
+  .dg{position:relative;overflow:hidden;height:1em;
+    -webkit-mask-image:linear-gradient(transparent,#000 9%,#000 91%,transparent);mask-image:linear-gradient(transparent,#000 9%,#000 91%,transparent)}
+  .dg > span:first-child{visibility:hidden}
+  .dg > span + span{position:absolute;left:0;top:0}
+  .dg > span + span + span{top:100%}
+  .dg,.cm{transition:opacity .4s ease}
+  .dg.lead,.cm.lead{opacity:0}
   /* the delta sits just under the number without consuming layout height */
   .delta{position:absolute;top:100%;left:50%;transform:translateX(-50%);
     font-size:clamp(15px,3vmin,30px);font-weight:600;font-variant-numeric:tabular-nums;
-    opacity:0;transition:opacity .2s;white-space:nowrap}
-  .delta.show{opacity:1}
+    opacity:0;translate:0 12px;transition:opacity .25s,translate .5s var(--spring);white-space:nowrap}
+  .delta.show{opacity:1;translate:none}
   .delta.up{color:var(--green)} .delta.down{color:var(--red)}
   .sub{margin-top:clamp(10px,3vmin,32px);display:flex;align-items:center;gap:.7em;
     font-size:clamp(10px,1.6vmin,15px);color:var(--muted);letter-spacing:.04em}
@@ -91,6 +103,10 @@
   .trend .val,.trend .lbl{display:inline-block;
     transition:transform .2s cubic-bezier(0.32,0.72,0,1),opacity .2s ease}
   .trend .val:empty{display:none}
+  /* any text that changes its words slides out and back in */
+  .sw{display:inline-block;transition:transform .2s cubic-bezier(0.32,0.72,0,1),opacity .2s ease}
+  .sw.out{opacity:0;transform:translateY(-45%)}
+  .sw.in{opacity:0;transform:translateY(45%);transition:none}
   .trend .val.out,.trend .lbl.out{opacity:0;transform:translateY(-45%)}
   .trend .val.in,.trend .lbl.in{opacity:0;transform:translateY(45%);transition:none}
 
@@ -104,9 +120,10 @@
     border-bottom:1px solid var(--hair);padding-bottom:3px;
     transition:opacity .45s ease}
   .spark.show{opacity:1}
+  .spark i{transform-origin:bottom}
   .spark i{display:block;flex:1 1 0;min-width:3px;min-height:2px;border-radius:2px 2px 1px 1px;
     background:linear-gradient(180deg,rgba(10,132,255,.85),rgba(10,132,255,.25));
-    transition:height .5s cubic-bezier(.2,.8,.2,1)}
+    transition:height .7s var(--out),background-color .3s}
   .spark i.today{background:linear-gradient(180deg,#5ac8fa,rgba(90,200,250,.35));
     box-shadow:0 0 10px rgba(90,200,250,.45)}
   .spark i.zero{background:rgba(255,255,255,.10)}
@@ -119,6 +136,8 @@
   .tile.hide{display:none}
   .tile .k{font-size:clamp(9px,1.3vmin,12px);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600}
   .tile .v{font-size:clamp(20px,4.4vmin,40px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .tile .s{font-size:clamp(10px,1.4vmin,13px);color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.35}
+  .tile .s:empty{display:none}
 
   /* ---- footer ---- */
   .foot{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
@@ -126,51 +145,55 @@
     margin-top:clamp(10px,2vmin,18px);font-size:clamp(11px,1.7vmin,16px);color:var(--muted);font-weight:600}
   .split{display:flex;align-items:center;gap:.55em;letter-spacing:.03em}
   .split .pip{width:10px;height:10px;border-radius:3px}
+  .split.on .nm{color:var(--fg)}
   .split b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:700}
-  .split .nm{color:var(--muted)}
+  .split .nm{color:var(--muted);transition:color .3s ease}
   .splitnote{text-align:center;flex:0 0 auto;margin-top:6px;font-size:10px;
     color:var(--muted);letter-spacing:.03em}
   @media (max-width:420px){.foot{gap:16px;font-size:11px}.split{gap:.4em}}
 
-  /* ---- where today's input and output went, and what each part cost ---- */
+  /* ---- where today's money went: one bar, tap it for the details ---- */
   body{overflow-y:auto;overflow-x:hidden}
-  .hero{min-height:180px}
-  .usage{flex:0 0 auto;margin-top:clamp(10px,1.8vmin,18px)}
-  .usagehead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
-    color:var(--muted);font-size:11px;margin-bottom:8px;line-height:1.4}
-  .usagehead b{font-weight:600;letter-spacing:.09em;text-transform:uppercase}
-  .usagehead span{text-align:right}
-  .usagegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1.6vmin,16px)}
-  .usagecard{min-width:0;background:var(--tile);border:1px solid var(--hair);border-radius:16px;
-    padding:clamp(10px,1.8vmin,18px) clamp(12px,2vmin,20px);font-variant-numeric:tabular-nums}
-  .usagelabel{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);font-weight:600}
-  .usagelabel i{width:6px;height:6px;border-radius:50%;background:rgba(245,245,247,.4);flex:none}
-  .hit .usagelabel i{background:var(--accent)}
-  .usagevalue{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin:8px 0 6px}
-  .usagevalue b{font-size:clamp(19px,3.1vmin,30px);letter-spacing:-.02em;font-weight:700;white-space:nowrap}
-  .usagevalue span{color:var(--muted);font-size:12px;white-space:nowrap}
-  .usagecost{font-size:12px;color:var(--fg);white-space:nowrap}
-  .usagecost small{font-size:10px;color:var(--muted);margin-left:4px}
-  .usagerate{font-size:10px;color:var(--muted);margin-top:5px;line-height:1.4}
-  .usagenote{font-size:10px;color:var(--muted);margin-top:7px;line-height:1.4}
-  .usagenote:empty{display:none}
+  .hero{min-height:max-content;padding-bottom:clamp(8px,1.6vmin,16px)}
+  .usage{flex:0 0 auto;appearance:none;display:block;width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer;
+    margin-top:clamp(8px,1.6vmin,16px);border:1px solid var(--hair);border-radius:16px;
+    background:var(--tile);
+    padding:clamp(12px,2vmin,20px) clamp(12px,2.2vmin,22px);font-variant-numeric:tabular-nums}
+  .usage:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .uhead{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;font-weight:600}
+  .uhead svg{width:18px;height:18px;margin-left:auto;flex:none;transition:transform .35s cubic-bezier(.32,.72,0,1)}
+  .usage[aria-expanded=true] .uhead svg{transform:rotate(180deg)}
+  /* greys on purpose: the colours on this screen belong to the agents */
+  .ubar{display:flex;gap:3px;height:12px;margin:12px 0;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.08)}
+  .ubar i{flex:0 1 0;min-width:3px;border-radius:2px;transition:flex-grow .6s cubic-bezier(.2,.8,.2,1)}
+  .ubar i.none{display:none}
+  .c-hit{background:#5d5d68}.c-miss{background:#f5f5f7}.c-out{background:#a2a2ae}
+  .ucols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .ucols .n{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+  .ucols .n i{width:8px;height:8px;border-radius:2px;flex:none}
+  .ucols .m{display:block;font-size:clamp(17px,2.6vmin,24px);font-weight:700;margin-top:3px}
+  .umore{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;
+    transition:grid-template-rows .4s cubic-bezier(.32,.72,0,1),opacity .3s ease,visibility .4s}
+  .usage[aria-expanded=true] .umore{grid-template-rows:1fr;opacity:1;visibility:visible}
+  .umore>span{overflow:hidden;min-height:0;font-size:12px;line-height:1.6;color:var(--muted)}
+  .umore .ucols{padding-top:8px}
+  .umore b,.umore .ucols span span{display:block}
+  .umore b{color:var(--fg);font-weight:600}
+  .unote{display:block;font-size:12px;color:var(--muted);margin-top:8px;line-height:1.4}
+  .unote:empty{display:none}
   @media (max-width:640px){
     .top{flex-wrap:wrap}.brand{font-size:10px;letter-spacing:.13em}
     .actions{gap:5px}.fsbtn{font-size:10px;padding:6px 10px}
-    .usagegrid{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .usagecard.output{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr;column-gap:12px;align-items:center}
-    .output .usagevalue{justify-content:flex-end;margin:0;grid-row:1;grid-column:2}
-    .output .usagecost{grid-column:1}.output .usagerate{grid-column:2;text-align:right}
-    .usagehead{font-size:10px}.usagevalue span{font-size:11px}
   }
   /* a short landscape screen, such as a phone on its side */
   @media (max-height:500px) and (min-width:641px){
-    body{padding:14px}.hero{min-height:100px}.count{font-size:min(12vw,20vh)}
+    body{padding:14px}.hero{padding-bottom:6px}.count{font-size:min(12vw,20vh)}
     .sub{margin-top:6px}.spark{display:none}.label{font-size:9px}
     .tile{padding:8px 12px}.tile .v{font-size:20px}.tile .k{font-size:9px}
-    .usage{margin-top:8px}.usagehead{margin-bottom:5px;font-size:10px}
-    .usagecard{padding:8px 12px;border-radius:12px}.usagevalue{margin:4px 0}.usagevalue b{font-size:19px}
-    .usagerate{margin-top:3px;font-size:9px}.foot{margin-top:8px}.splitnote{margin-top:4px;font-size:9px}
+    .tile{gap:.15em;padding:6px 12px}.tile .s{font-size:9px;line-height:1.2}
+    .usage{margin-top:8px;padding:8px 12px;border-radius:12px}.uhead{font-size:11px}.ubar{height:8px;margin:6px 0}
+    .ucols .n{font-size:11px}.ucols .m{font-size:16px;margin-top:0}
+    .foot{margin-top:8px}.splitnote{margin-top:4px;font-size:9px}
   }
 
   @media (max-width:640px){ .tiles,.tiles.nobal{grid-template-columns:repeat(2,1fr)} }
@@ -180,6 +203,59 @@
     .tiles,.tiles.nobal{grid-template-columns:repeat(2,1fr)}
     .count{font-size:min(17vw,32vh)}
   }
+
+  /* ---- movement ---- */
+  /* Every movement here says something: a value changed, an agent is working, or
+     where a thing came from. Nothing moves for decoration, and nothing at all while idle. */
+  /* the page builds itself up once, from the top down */
+  @keyframes rise{from{opacity:0;transform:translateY(18px) scale(.985)}}
+  @keyframes growx{from{transform:scaleX(0)}}
+  .enter :is(.brand,.fsbtn,.label,.countwrap,.tile,.usage,.split,.splitnote){animation:rise .7s var(--out) backwards}
+  .enter .fsbtn:nth-child(1){animation-delay:.05s}.enter .fsbtn:nth-child(2){animation-delay:.1s}
+  .enter .fsbtn:nth-child(3){animation-delay:.15s}.enter .fsbtn:nth-child(4){animation-delay:.2s}
+  .enter .label{animation-delay:.12s}.enter .countwrap{animation-delay:.18s}
+  .enter .tile:nth-child(1){animation-delay:.34s}.enter .tile:nth-child(2){animation-delay:.41s}
+  .enter .tile:nth-child(3){animation-delay:.48s}.enter .tile:nth-child(4){animation-delay:.55s}
+  .enter .usage{animation-delay:.64s}
+  .enter .ubar{transform-origin:left;animation:growx 1s var(--out) .85s backwards}
+  .enter .split{animation-delay:.76s}.enter .split + .split{animation-delay:.83s}.enter .splitnote{animation-delay:.9s}
+
+  .usage:active{transform:scale(.985)}
+  @media (hover:hover){
+    .fsbtn:hover{color:var(--fg);border-color:rgba(255,255,255,.22);transform:translateY(-1px)}
+    .fsbtn:hover:active{transform:scale(.92)}
+    .usage:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.18)}
+    .usage:hover:active{transform:scale(.985)}
+    .spark:hover i{background-color:rgba(255,255,255,.12)}
+    .spark:hover i:hover{filter:brightness(1.35)}
+  }
+
+  /* light runs through the words that name the agent, for as long as it works */
+  @keyframes shimmer{to{background-position:-200% 0}}
+  .working #sub{color:transparent;-webkit-background-clip:text;background-clip:text;
+    background-image:linear-gradient(90deg,var(--muted) 35%,#fff 50%,var(--muted) 65%);background-size:200% 100%;
+    animation:shimmer 2.4s linear infinite}
+
+  /* the details slide in one column after the other */
+  .umore .ucols > span{opacity:0;transform:translateY(-8px);transition:opacity .3s ease,transform .45s var(--out)}
+  .usage[aria-expanded=true] .umore .ucols > span{opacity:1;transform:none;transition-delay:.08s}
+  .usage[aria-expanded=true] .umore .ucols > span + span{transition-delay:.15s}
+  .usage[aria-expanded=true] .umore .ucols > span + span + span{transition-delay:.22s}
+
+  /* ---- night: once nothing has run for a while, only a dim number is left ---- */
+  .top,.label,.sub,.spark,.tiles,.foot,.splitnote{transition:opacity .8s ease,visibility .8s,translate .9s var(--out)}
+  .usage{transition:opacity .8s ease,visibility .8s,translate .9s var(--out),transform .35s var(--out),border-color .35s}
+  .countwrap{transition:transform 1.2s cubic-bezier(.3,.7,.2,1)}
+  body.asleep{background:#000;overflow:hidden;cursor:none}
+  body.asleep :is(.top,.label,.spark,.tiles,.usage,.foot,.splitnote,.delta),
+  body.asleep:not(.lost) .sub{opacity:0;visibility:hidden}
+  /* it sinks away from the bottom up, and comes back the same way */
+  body.asleep :is(.spark,.tiles,.usage,.foot,.splitnote){translate:0 26px}
+  body.asleep .top{translate:0 -16px}
+  .tiles{transition-delay:.1s}.spark,.label{transition-delay:.18s}
+  body.asleep .count{color:rgba(245,245,247,.3);filter:none;transition:color 1.2s ease}
+  body.asleep.lost .sub{opacity:.45}
+  body.asleep.lost .trend{display:none}
 
   /* ============ history sheet ============ */
   .sheet{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;
@@ -193,11 +269,18 @@
   .sheet .shead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}
   .stitle{font-size:clamp(11px,1.6vmin,15px);letter-spacing:.22em;text-transform:uppercase;
     color:var(--muted);font-weight:600}
-  .seg{display:flex;background:var(--tile);border:1px solid var(--hair);border-radius:999px;padding:3px;gap:2px}
+  .seg{position:relative;display:flex;background:var(--tile);border:1px solid var(--hair);border-radius:999px;padding:3px;gap:2px}
   .seg button{appearance:none;background:transparent;border:0;color:var(--muted);cursor:pointer;
     border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;letter-spacing:.04em;
     transition:background .25s,color .25s}
-  .seg button.on{background:rgba(255,255,255,.10);color:var(--fg)}
+  .seg button{position:relative}
+  .seg button.on{color:var(--fg)}
+  /* one pill slides under the chosen range */
+  .seg .pill{position:absolute;left:0;top:3px;bottom:3px;width:0;border-radius:999px;background:rgba(255,255,255,.10);
+    transition:transform .4s var(--spring),width .4s var(--out)}
+  .fresh .stat,.fresh .row,.sheet.open .chartcard{animation:rise .55s var(--out) backwards;animation-delay:calc(var(--i,1) * 45ms)}
+  @keyframes reveal{from{clip-path:inset(0 100% 0 0)}}
+  .fresh .row .track{animation:reveal .8s var(--out) backwards;animation-delay:calc(var(--i,1) * 45ms + .15s)}
 
   .sbody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
     -webkit-overflow-scrolling:touch;margin-top:clamp(10px,2.2vmin,20px);padding-right:2px}
@@ -224,7 +307,7 @@
   .tip{position:absolute;pointer-events:none;opacity:0;transform:translate(-50%,calc(-100% - 8px));
     background:rgba(28,28,32,.96);border:1px solid var(--hair);border-radius:12px;
     padding:8px 11px;font-size:11px;line-height:1.5;white-space:nowrap;
-    box-shadow:0 10px 30px rgba(0,0,0,.55);transition:opacity .15s;z-index:5}
+    box-shadow:0 10px 30px rgba(0,0,0,.55);transition:opacity .15s,left .18s var(--out),top .18s var(--out);z-index:5}
   .tip.below{transform:translate(-50%,8px)}
   .tip.show{opacity:1}
   .tip b{font-variant-numeric:tabular-nums}
@@ -247,14 +330,20 @@
     .row{grid-template-columns:74px 1fr 70px;gap:9px;font-size:12px}
     .row .ct{display:none}
   }
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    .working #sub{color:var(--muted);background:none}
+  }
 </style>
 </head>
-<body>
+<body class="enter">
   <div class="top">
     <div class="brand"><span class="dot" id="dot"></span><span id="brand">Live Tokens</span></div>
     <div class="actions">
       <button class="fsbtn" id="hist">History</button>
-      <button class="fsbtn" id="reset">Reset</button>
+      <button class="fsbtn" id="night" aria-pressed="false" title="Goes dark when no agent has worked for a minute. Touch to wake it.">Night</button>
+      <button class="fsbtn" id="reset"><span class="sw" id="resetText">Reset</span></button>
       <button class="fsbtn" id="fs">Fullscreen</button>
     </div>
   </div>
@@ -262,44 +351,39 @@
   <div class="hero">
     <div class="label">Tokens today</div>
     <div class="countwrap">
-      <div class="count" id="count">0</div>
+      <div class="count" id="count" role="img" aria-label="0"></div>
       <div class="delta" id="delta"></div>
     </div>
-    <div class="sub"><span id="sub">connecting</span><span class="trend" id="trend"></span></div>
+    <div class="sub"><span class="sw" id="sub">connecting</span><span class="trend" id="trend"></span></div>
     <div class="spark" id="spark" title="Last 14 days"></div>
   </div>
 
   <div class="tiles" id="tiles">
-    <div class="tile"><span class="k">Cost today</span><span class="v" id="cost">$0.00</span></div>
+    <div class="tile"><span class="k">Cost today</span><span class="v" id="cost">$0.00</span><span class="s" id="month"></span></div>
     <div class="tile"><span class="k">Requests</span><span class="v" id="reqs">0</span></div>
     <div class="tile"><span class="k">Tokens / min</span><span class="v" id="rate">0</span></div>
-    <div class="tile" id="baltile"><span class="k">Balance</span><span class="v" id="bal">&mdash;</span></div>
+    <div class="tile" id="baltile"><span class="k">Balance</span><span class="v" id="bal">-</span><span class="s" id="left"></span></div>
   </div>
 
-  <section class="usage" aria-label="Cache usage today">
-    <div class="usagehead"><b>Cache today</b><span id="cacheScope">Waiting for usage</span></div>
-    <div class="usagegrid">
-      <div class="usagecard hit">
-        <div class="usagelabel"><i></i>Cache hit</div>
-        <div class="usagevalue"><b id="hitTokens">…</b><span id="hitPct">…</span></div>
-        <div class="usagecost"><span id="hitCost">…</span><small>spent</small></div>
-        <div class="usagerate" id="hitRate">Rate loading</div>
-      </div>
-      <div class="usagecard miss">
-        <div class="usagelabel"><i></i>Cache miss</div>
-        <div class="usagevalue"><b id="missTokens">…</b><span id="missPct">…</span></div>
-        <div class="usagecost"><span id="missCost">…</span><small>spent</small></div>
-        <div class="usagerate" id="missRate">Rate loading</div>
-      </div>
-      <div class="usagecard output">
-        <div class="usagelabel"><i></i>Output</div>
-        <div class="usagevalue"><b id="outTokens">…</b><span>tokens</span></div>
-        <div class="usagecost"><span id="outCost">…</span><small>spent</small></div>
-        <div class="usagerate" id="outRate">Rate loading</div>
-      </div>
-    </div>
-    <div class="usagenote" id="cacheNote"></div>
-  </section>
+  <button class="usage" id="usage" aria-expanded="false" aria-controls="umore">
+    <span class="uhead"><span id="useTitle">Where today's money went</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+    <span class="ubar" aria-hidden="true"><i class="c-hit none" id="hitBar"></i><i class="c-miss none" id="missBar"></i><i class="c-out none" id="outBar"></i></span>
+    <span class="ucols">
+      <span><span class="n"><i class="c-hit"></i>Cached input</span><span class="m" id="hitCost">…</span></span>
+      <span><span class="n"><i class="c-miss"></i>New input</span><span class="m" id="missCost">…</span></span>
+      <span><span class="n"><i class="c-out"></i>Output</span><span class="m" id="outCost">…</span></span>
+    </span>
+    <span class="umore" id="umore"><span>
+      <span class="ucols">
+        <span><b id="hitTokens">…</b><span id="hitPct"></span><span id="hitRate"></span></span>
+        <span><b id="missTokens">…</b><span id="missPct"></span><span id="missRate"></span></span>
+        <span><b id="outTokens">…</b><span id="outRate"></span></span>
+      </span>
+      <span class="unote" id="rateNote"></span>
+    </span></span>
+    <span class="unote" id="cacheNote"></span>
+  </button>
 
   <div class="foot" id="foot"></div>
   <div class="splitnote">Tokens by agent, today</div>
@@ -310,6 +394,7 @@
       <div class="stitle">Daily history</div>
       <div class="actions">
         <div class="seg" id="seg">
+          <span class="pill" id="pill"></span>
           <button data-days="7">7d</button>
           <button data-days="30" class="on">30d</button>
           <button data-days="all">All</button>
@@ -373,6 +458,84 @@
   let target    = 0;     // committed + inFlight
   let shown     = 0;     // currently on screen, tweened toward target
   let todayDate = null;
+  let soFar     = null;  // { date, tokens }: yesterday up to this time of day, null if unknown
+
+  // With reduced motion on, everything below lands at once instead of moving.
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const still = () => calm.matches || document.hidden;
+
+  // ---- the digits of the big number ----
+  // Like a real counter: the last digit turns all the time, and each one before it
+  // turns only while its neighbour goes from 9 to 0. Between two numbers the digits
+  // stand between two positions, at rest they always stand straight.
+  let labelled = null;          // the value a screen reader is told
+  let digits = [];              // from the right: { el, now, next, comma, d, y }
+
+  function buildDigits(n){
+    const c = $('count');
+    c.textContent = ''; digits = [];
+    for (let k = n - 1; k >= 0; k--){
+      const el = document.createElement('span');
+      el.className = 'dg';
+      el.innerHTML = '<span>0</span><span></span><span></span>';
+      c.append(el);
+      const it = digits[k] = { el, now: el.children[1], next: el.children[2], comma: null, d: -1, y: -1 };
+      if (k && k % 3 === 0){
+        it.comma = document.createElement('span');
+        it.comma.className = 'cm'; it.comma.textContent = ',';
+        c.append(it.comma);
+      }
+    }
+  }
+
+  function paintCount(){
+    const v = Math.max(0, shown), whole = Math.floor(v);
+    // room for the number it is heading to, so nothing jumps sideways on the way
+    const n = String(Math.round(Math.max(v, target))).length;
+    if (n !== digits.length) buildDigits(n);
+    let turn = v - whole;       // how far the digit to the right has pushed this one
+    for (let k = 0, unit = 1; k < n; k++, unit *= 10){
+      const it = digits[k], d = Math.floor(whole / unit) % 10, y = Math.round(turn * 100);
+      if (it.d !== d){ it.d = d; it.now.textContent = d; it.next.textContent = (d + 1) % 10; }
+      if (it.y !== y){ it.y = y; it.now.style.transform = it.next.style.transform = y ? 'translateY(-' + y + '%)' : ''; }
+      const lead = k > 0 && v < unit;
+      it.el.classList.toggle('lead', lead);
+      if (it.comma) it.comma.classList.toggle('lead', lead);
+      if (d !== 9) turn = 0;
+    }
+    if (labelled !== target) $('count').setAttribute('aria-label', fmt(labelled = target));
+  }
+
+  // ---- every other number counts to its new value ----
+  // One shared loop, which stops as soon as the last of them has arrived.
+  const counting = new Set();
+  let countRaf = null;
+  const COUNT_TIME = 900;       // ms
+
+  // `format` turns a number into text. Values in a tile also light its edge for a moment.
+  function countTo(el, value, format){
+    if (el._to === value && el._fmt){ el._fmt = format; if (!counting.has(el)) el.textContent = format(value); return; }
+    const first = el._to === undefined;
+    el._from = counting.has(el) ? el._now : (first ? 0 : el._to);
+    el._to = value; el._fmt = format; el._at = performance.now();
+    if (still()){ counting.delete(el); el.textContent = format(value); return; }
+    counting.add(el);
+    const box = !first && el.closest('.tile');
+    if (box) box.animate([{ borderColor: 'rgba(255,255,255,.34)' }, { borderColor: 'rgba(255,255,255,.08)' }], { duration: 1100, easing: 'ease-out' });
+    if (countRaf == null) countRaf = requestAnimationFrame(countFrame);
+  }
+  function countFrame(now){
+    for (const el of counting){
+      const p = document.hidden ? 1 : Math.min(1, Math.max(0, (now - el._at) / COUNT_TIME));
+      el._now = el._from + (el._to - el._from) * (1 - Math.pow(1 - p, 3));
+      el.textContent = el._fmt(p < 1 ? el._now : el._to);
+      if (p === 1) counting.delete(el);
+    }
+    countRaf = counting.size ? requestAnimationFrame(countFrame) : null;
+  }
+  function plainText(el, text){ counting.delete(el); el._to = undefined; el._fmt = null; el.textContent = text; }
+  // money keeps the decimals of the value it is heading to, so it does not twitch
+  const moneyLike = (to) => { const d = money(to).split('.')[1].length; return (n) => '$' + n.toFixed(d); };
 
   // ---- odometer roll ----
   // The hero rolls, it never jumps. Any change of target starts a fresh glide from
@@ -405,19 +568,19 @@
 
     if (rollAt >= rollDur){                 // done: land exactly on target and stop,
       shown = rollTo;                       // there is no always-on animation loop
-      $('count').textContent = fmt(shown);
+      paintCount();
       rafId = null;
       return;
     }
     shown = rollFrom + (rollTo - rollFrom) * easeOut(rollAt / rollDur);
-    $('count').textContent = fmt(shown);
+    paintCount();
     rafId = requestAnimationFrame(frame);
   }
 
   function snapToTarget(){                  // used when hidden: skip the roll, stay honest
     if (rafId != null){ cancelAnimationFrame(rafId); rafId = null; }
     shown = target;
-    $('count').textContent = fmt(shown);
+    paintCount();
   }
 
   function startTween(){
@@ -425,7 +588,7 @@
       if (rafId != null){ cancelAnimationFrame(rafId); rafId = null; }
       return;
     }
-    if (document.hidden){ snapToTarget(); return; }   // never animate in a hidden tab
+    if (still()){ snapToTarget(); return; }           // never animate in a hidden tab
     rollFrom = shown;
     rollTo   = target;
     rollDur  = rollTime(rollTo - rollFrom);
@@ -457,26 +620,34 @@
     const b = t.breakdown;
     const valid = b && BKEYS.every(k => Number.isFinite(b[k]) && b[k] >= 0);
     const known = valid && (b.requests > 0 || !t.requests);
-    ['hit','miss','out'].forEach((id,i)=>{
-      const k = ['cacheHit','cacheMiss','output'][i];
-      $(id+'Tokens').textContent = known ? short(b[k]) : '…';
+    const keys = {hit:'cacheHit', miss:'cacheMiss', out:'output'};
+    // The bar is split by cost. By tokens it would be one solid colour, since
+    // cached input is nearly all of them. Without prices, tokens are all there is.
+    const sum = known ? b.cacheHitCost + b.cacheMissCost + b.outputCost : 0;
+    const free = known && !sum && b.tokens > 0;
+    $('useTitle').textContent = free ? 'Where today\'s tokens went' : 'Where today\'s money went';
+    for (const id in keys){
+      const k = keys[id], part = !known ? 0 : free ? b[k] : b[k+'Cost'];
+      $(id+'Bar').classList.toggle('none', !part);
+      $(id+'Bar').style.flexGrow = part ? part / (free ? b.cacheHit + b.cacheMiss + b.output : sum) : 0;
+      if (!known) plainText($(id+'Cost'), '…');
+      else countTo($(id+'Cost'), free ? b[k] : b[k+'Cost'], free ? short : moneyLike(b[k+'Cost']));
+      $(id+'Cost').title = known ? preciseMoney(b[k+'Cost']) : '';
+      if (known) countTo($(id+'Tokens'), b[k], (n) => short(n) + ' tokens');
+      else plainText($(id+'Tokens'), '…');
       $(id+'Tokens').title = known ? fmt(b[k]) + ' tokens' : 'Category totals unavailable';
-      $(id+'Cost').textContent = known ? preciseMoney(b[k+'Cost']) : '…';
-    });
+    }
     const input = known ? b.cacheHit + b.cacheMiss : 0;
     const hitPct = input ? Math.round(b.cacheHit / input * 1000) / 10 : null;
-    $('hitPct').textContent  = hitPct === null ? 'No input' : hitPct.toFixed(1) + '%';
-    $('missPct').textContent = hitPct === null ? 'No input' : (100 - hitPct).toFixed(1) + '%';
-    if (!known) $('hitPct').textContent = $('missPct').textContent = 'Unavailable';
+    $('hitPct').textContent  = hitPct === null ? '' : hitPct.toFixed(1) + '% of input';
+    $('missPct').textContent = hitPct === null ? '' : (100 - hitPct).toFixed(1) + '% of input';
     // A day file from before the breakdown existed carries totals the breakdown
     // cannot account for. Say so instead of presenting a partial split as the day.
     const complete = known && b.requests === (t.requests || 0) && b.tokens === (t.tokens || 0);
-    $('cacheScope').textContent = !known ? 'Breakdown unavailable' : !input ? 'No input tokens yet' :
-      (complete ? 'Share of input tokens' : 'Share of tracked input');
-    $('cacheNote').textContent = !known ? 'Older usage has no saved cache breakdown.' : !complete ?
+    $('cacheNote').textContent = !known ? 'Older usage has no saved cost split.' : !complete ?
       fmt(b.requests) + ' of ' + fmt(t.requests) + ' requests tracked. Earlier usage is excluded.' : '';
     $('cost').title = complete
-      ? 'Cache hits + cache misses + output: ' + preciseMoney(b.cacheHitCost + b.cacheMissCost + b.outputCost)
+      ? 'Cached input + new input + output: ' + preciseMoney(sum)
       : 'Full day cost, including usage without a category breakdown';
   }
 
@@ -486,9 +657,9 @@
     const tag = [p.name, band].filter(Boolean).join(' ');
     ['hit','miss','out'].forEach(id=>{
       const rate = p[id];
-      if (Number.isFinite(rate)) $(id+'Rate').textContent = 'Now $' + (rate*1e6).toFixed(id === 'hit' ? 3 : 2) +
-        ' / 1M' + (tag ? ', ' + tag : '');
+      if (Number.isFinite(rate)) $(id+'Rate').textContent = '$' + (rate*1e6).toFixed(id === 'hit' ? 3 : 2) + ' per 1M';
     });
+    $('rateNote').textContent = tag ? 'Prices right now: ' + tag : '';
   }
 
   function buildChrome(){
@@ -497,7 +668,7 @@
 
     $('foot').innerHTML = AGENTS.map((a) =>
       '<span class="split" id="sp-' + esc(a.id) + '"><span class="pip" style="background:' + esc(a.color) + '"></span>' +
-      '<span class="nm">' + esc(a.short) + '</span><b id="ag-' + esc(a.id) + '">0</b></span>'
+      '<span class="nm">' + esc(a.label) + '</span><b id="ag-' + esc(a.id) + '">0</b></span>'
     ).join('');
 
     $('legend').innerHTML = AGENTS.map((a) =>
@@ -520,7 +691,7 @@
       committed = s.today.tokens || 0;
       for (const a of AGENTS){
         const el = $('ag-' + a.id);
-        if (el) el.textContent = fmt(tokensOf(s.today, a.id));
+        if (el) countTo(el, tokensOf(s.today, a.id), fmt);
         const wrap = $('sp-' + a.id);
         if (wrap){
           const rec = s.today.byAgent && s.today.byAgent[a.id];
@@ -528,16 +699,33 @@
           wrap.title = a.label + ': ' + (n ? fmt(n) + ' metered request' + (n === 1 ? '' : 's') + ' today' : 'no metered requests today');
         }
       }
-      $('cost').textContent = money(s.today.cost);
-      $('reqs').textContent = fmt(s.today.requests);
+      countTo($('cost'), s.today.cost || 0, moneyLike(s.today.cost));
+      countTo($('reqs'), s.today.requests || 0, fmt);
       renderCache(s.today);
     }
     renderRates(s.pricing);
-    if (typeof s.tokensPerMin === 'number') $('rate').textContent = fmt(s.tokensPerMin);
-    if (typeof s.balanceUsd === 'number')   $('bal').textContent  = money(s.balanceUsd);
+    if ('yesterdaySoFar' in s) soFar = s.yesterdaySoFar;
+    if (s.month) renderMonth(s.month);
+    if ('daysLeft' in s) renderDaysLeft(s.daysLeft, s.perDay);
+    if (typeof s.tokensPerMin === 'number') countTo($('rate'), s.tokensPerMin, fmt);
+    if (typeof s.balanceUsd === 'number')   countTo($('bal'), s.balanceUsd, moneyLike(s.balanceUsd));
     // the chip reads the same day bucket the hero does, so it follows every reconcile
     // instead of holding the number the last history fetch happened to catch
     if (hist) renderTrend();
+  }
+
+  function renderMonth(m){
+    const known = typeof m.forecast === 'number';
+    $('month').textContent = !m.cost && !m.forecast ? '' :
+      '$' + m.cost.toFixed(2) + ' this month' + (known ? ', on track for $' + m.forecast.toFixed(m.forecast < 10 ? 2 : 0) : '');
+    $('month').title = known ? 'What is left of the month is counted at your average of the last 7 days' : '';
+  }
+
+  function renderDaysLeft(days, perDay){
+    const n = Math.round(days);
+    $('left').textContent = typeof days !== 'number' ? '' : days < 1 ? 'less than a day left' :
+      days > 365 ? 'over a year left' : 'about ' + n + (n === 1 ? ' day left' : ' days left');
+    $('left').title = typeof days === 'number' ? 'At $' + perDay.toFixed(2) + ' a day, your average of the last 7 days' : '';
   }
 
   // A reconcile corrects the live estimate against official usage. Those diffs are
@@ -558,44 +746,135 @@
     setTimeout(()=>{ c.classList.remove('up','down'); d.classList.remove('show'); }, 1100);
   }
 
+  // ---- who is working ----
+  // One entry per agent with a reply in flight: its live estimate, and when it
+  // was last heard from.
+  const busy = new Map();
+  const QUIET = 45000;          // ms: no text for this long and no heartbeat names it, so it is gone
+
+  function working(id, est){
+    if (!id) return;
+    const a = busy.get(id) || { est: 0, at: 0 };
+    if (typeof est === 'number') a.est = est;
+    a.at = performance.now();
+    busy.set(id, a);
+    showWork();
+  }
+  function finished(id){ if (id === undefined) busy.clear(); else busy.delete(id); showWork(); }
+
+  // The server remembers one reply in flight, the newest. When it names none,
+  // another agent can still be sending, so only drop those that have gone quiet.
+  function dropQuiet(ms){
+    const now = performance.now(), before = busy.size;
+    for (const [id, a] of busy) if (now - a.at > ms) busy.delete(id);
+    if (busy.size === before) return;
+    showWork();
+    if (!busy.size) say('idle');
+  }
+
+  function showWork(){
+    inFlight = 0;
+    for (const a of busy.values()) inFlight += a.est;
+    for (const a of AGENTS){
+      const el = $('sp-' + a.id);
+      if (el) el.classList.toggle('on', busy.has(a.id));
+    }
+    setLive(busy.size > 0);
+  }
+
+  function workText(){
+    if (busy.size > 1) return busy.size + ' agents streaming';
+    const a = AGENTS.find((x) => busy.has(x.id));
+    return a ? a.label + ' streaming' : 'streaming';
+  }
+
+  let saying = 'connecting';
+  function say(text){ saying = text; swapText($('sub'), text); }
+
   function setLive(on){
     $('dot').classList.toggle('live', !!on);
-    if (on) $('sub').textContent = 'streaming';
+    document.body.classList.toggle('working', !!on);
+    if (on){ say(workText()); stayAwake(); }
+  }
+
+  // ---- night mode, for a screen on a stand ----
+  // While it is on, the page goes dark a minute after the last sign of work and
+  // comes back when an agent starts or somebody touches it.
+  const SLEEP_AFTER = 60000;
+  let night = false, sleepTimer = null, driftTimer = null;
+  try{ night = localStorage.getItem('night') === '1'; }catch(e){}
+
+  function setNight(on, soon){
+    night = on;
+    try{ localStorage.setItem('night', on ? '1' : '0'); }catch(e){}
+    $('night').classList.toggle('on', on);
+    $('night').setAttribute('aria-pressed', String(on));
+    stayAwake(soon);
+  }
+
+  function stayAwake(ms){
+    clearTimeout(sleepTimer);
+    if (document.body.classList.contains('asleep')){
+      document.body.classList.remove('asleep');
+      clearInterval(driftTimer);
+      document.querySelector('.countwrap').style.transform = '';
+    }
+    if (night) sleepTimer = setTimeout(sleep, ms || SLEEP_AFTER);
+  }
+
+  function sleep(){
+    if ($('sheet').classList.contains('open')){ stayAwake(); return; }
+    window.scrollTo(0, 0);
+    document.body.classList.add('asleep');
+    drift();
+    driftTimer = setInterval(drift, 60000);
+  }
+
+  // Centre the number, a little off and never twice in the same place, so it
+  // cannot burn into a screen that shows it all night.
+  function drift(){
+    const el = document.querySelector('.countwrap'), box = el.parentElement.getBoundingClientRect();
+    const off = (span) => (Math.random() - .5) * span;
+    const x = off(Math.max(0, innerWidth - el.offsetWidth) * .3);
+    const y = innerHeight / 2 - (box.top + el.offsetTop + el.offsetHeight / 2) + off(innerHeight * .12);
+    el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
   }
 
   // ---- SSE feed ----
   function connect(){
     const es = new EventSource('/api/tokens/stream');
     es.addEventListener('hello', (e)=>{
+      document.body.classList.remove('lost');
       const s = JSON.parse(e.data);
       applyTotals(s);
-      inFlight = (s.inFlight && s.inFlight.estTokens) || 0;
-      setLive(!!s.inFlight); setTarget();
-      $('sub').textContent = s.inFlight ? 'streaming' : 'idle';
+      finished();
+      if (s.inFlight) working(s.inFlight.agent, s.inFlight.estTokens || 0);
+      else say('idle');
+      setTarget();
     });
     es.addEventListener('tick', (e)=>{
       const t = JSON.parse(e.data);
-      inFlight = t.estTokens || 0;
-      setLive(true); setTarget();
+      working(t.agent, t.estTokens || 0);
+      setTarget();
     });
     es.addEventListener('reconcile', (e)=>{
       const r = JSON.parse(e.data);
       applyTotals(r);
-      inFlight = 0; setTarget();
-      setLive(false);
-      $('sub').textContent = 'idle';
+      finished(r.agent); setTarget();
+      stayAwake();
+      if (!busy.size) say('idle');
       flash(r.sign, r.delta);
+      if (r.official) markToday();
       scheduleHistory();
     });
     es.addEventListener('reset', (e)=>{
       const s = JSON.parse(e.data);
       applyTotals(s);                 // the totals are now zero
-      inFlight = 0; setTarget();      // the tween eases the hero down smoothly
-      setLive(false);
+      finished(); setTarget();        // the tween eases the hero down smoothly
       $('count').classList.remove('up','down');
       $('delta').classList.remove('show','up','down');
-      $('sub').textContent = 'reset';
-      setTimeout(()=>{ if ($('sub').textContent === 'reset') $('sub').textContent = 'idle'; }, 1600);
+      say('reset');
+      setTimeout(()=>{ if (saying === 'reset') say('idle'); }, 1600);
       loadHistory();
     });
     // midnight: the meter zeroed the day and yesterday moved into history
@@ -603,18 +882,20 @@
       const s = JSON.parse(e.data);
       todayDate = s.todayDate || todayDate;
       applyTotals(s);
-      inFlight = 0; setTarget();
-      setLive(false);
-      $('sub').textContent = 'new day';
-      setTimeout(()=>{ if ($('sub').textContent === 'new day') $('sub').textContent = 'idle'; }, 2400);
+      finished(); setTarget();
+      say('new day');
+      setTimeout(()=>{ if (saying === 'new day') say('idle'); }, 2400);
       loadHistory();
     });
     es.addEventListener('heartbeat', (e)=>{
       const h = JSON.parse(e.data);
-      if (typeof h.tokensPerMin === 'number') $('rate').textContent = fmt(h.tokensPerMin);
-      if (!h.inFlight){ inFlight = 0; setLive(false); setTarget(); }
+      if (typeof h.tokensPerMin === 'number') countTo($('rate'), h.tokensPerMin, fmt);
+      // a model can think for minutes without sending text, so that counts as work
+      if (h.inFlight){ stayAwake(); working(h.inFlight.agent); }
+      dropQuiet(h.inFlight ? QUIET : 3000);
+      setTarget();
     });
-    es.onerror = ()=>{ $('sub').textContent = 'reconnecting'; $('dot').classList.remove('live'); };
+    es.onerror = ()=>{ finished(); setTarget(); say('reconnecting'); $('dot').classList.remove('live'); document.body.classList.add('lost'); };
   }
 
   // ---- periodic full sync, for the balance and for drift correction ----
@@ -624,7 +905,8 @@
       const r = await fetch('/api/tokens', {cache:'no-store'});
       const s = await r.json();
       applyTotals(s);
-      if (!s.inFlight){ inFlight = 0; setTarget(); }
+      if (!s.inFlight) dropQuiet(3000);
+      setTarget();
     }catch(e){}
   }
 
@@ -654,28 +936,68 @@
     renderTrend();
     renderStats();
     renderRows();
-    drawChart();
+    if (fresh){
+      fresh = false;
+      const sheet = $('sheet');
+      sheet.classList.remove('fresh'); void sheet.offsetWidth; sheet.classList.add('fresh');
+      clearTimeout(freshTimer);
+      freshTimer = setTimeout(()=>sheet.classList.remove('fresh'), 1900);   // later updates stay quiet
+      growChart();
+    } else if (growRaf == null) drawChart();
+  }
+
+  // Opening the sheet or picking another range plays the build up once.
+  let fresh = false, freshTimer = null, growRaf = null, grown = Infinity;
+  const GROW_BAR = 600, GROW_ALL = 1100;      // ms: one bar, and the whole chart
+  function growChart(){
+    cancelAnimationFrame(growRaf); growRaf = null;
+    if (still()){ grown = Infinity; drawChart(); return; }
+    const from = performance.now();
+    (function step(now){
+      grown = Math.max(0, now - from);
+      if (grown >= GROW_ALL) grown = Infinity;
+      drawChart();
+      growRaf = grown < Infinity ? requestAnimationFrame(step) : null;
+    })(from);
+  }
+  function barGrowth(i, n){
+    if (grown === Infinity) return 1;
+    const p = Math.min(1, Math.max(0, (grown - i / n * (GROW_ALL - GROW_BAR)) / GROW_BAR));
+    return 1 - Math.pow(1 - p, 3);
   }
 
   // ---- 14 day spark strip on the main screen ----
+  let strip = [];               // what the strip shows, kept when the sheet asks for only 7 days
   function renderSpark(){
     const el = $('spark');
-    const days = hist.days.slice(-14);
+    const known = new Set(hist.days.map((d) => d.date));
+    strip = strip.filter((d) => !known.has(d.date)).concat(hist.days)
+      .sort((a, b) => a.date < b.date ? -1 : 1).slice(-14);
+    const days = strip;
     if (!days.length){ el.classList.remove('show'); return; }
     const max = Math.max(1, ...days.map(d => d.tokens));
-    el.innerHTML = '';
-    for (const d of days){
-      const b = document.createElement('i');
+    // the bars stay in place and grow to their new height, one after the other
+    if (el.children.length !== days.length){
+      el.innerHTML = '<i style="height:0"></i>'.repeat(days.length);
+      void el.offsetHeight;                 // so the first growth is animated too
+    }
+    days.forEach((d, i) => {
+      const b = el.children[i];
       // gentle compression, so a quiet day is still visible next to a huge one.
       // The chart in the sheet stays linear because it carries an axis.
       const pct = Math.pow(d.tokens / max, 0.55);
+      b.style.transitionDelay = i * 40 + 'ms';
       b.style.height = Math.max(2, Math.round(pct * 100)) + '%';
-      if (!d.tokens) b.className = 'zero';
-      if (d.date === hist.todayDate) b.className = 'today';
+      b.className = d.date === hist.todayDate ? 'today' : d.tokens ? '' : 'zero';
       b.title = dayLabel(d.date) + ', ' + fmt(d.tokens) + ' tokens';
-      el.appendChild(b);
-    }
+    });
     el.classList.add('show');
+  }
+
+  // a reply was counted: today's bar is where it went
+  function markToday(){
+    const bar = $('spark').querySelector('.today');
+    if (bar && !still()) bar.animate([{ filter: 'brightness(1.8)' }, { filter: 'none' }], { duration: 900, easing: 'ease-out' });
   }
 
   /* ---- the "vs yesterday" chip under the hero ----
@@ -720,6 +1042,10 @@
     let today = (todayDate === key) ? dayTokens(committed) : null;
     if (today === null) today = dayTokens(todayRow);
     if (today === null) today = dayTokens(hist.today);
+    // Yesterday up to this time of day is the fair opponent. A day saved before
+    // the meter kept track of that only has its full total, and the chip says so.
+    if (today !== null && soFar && soFar.date === yKey && dayTokens(soFar) !== null)
+      return { today: today, yest: soFar.tokens, yestDate: yKey, fair: true };
     let yest = dayTokens(yestRow);
     let yestDate = yKey;
     if (yest === null && hist.yesterday){                  // only if the day is missing from the range
@@ -727,7 +1053,7 @@
       if (yest !== null && hist.yesterday.date) yestDate = hist.yesterday.date;
     }
     if (today === null || yest === null || !yestDate) return null;
-    return { today: today, yest: yest, yestDate: yestDate };
+    return { today: today, yest: yest, yestDate: yestDate, fair: false };
   }
 
   let trendKind = '';           // what .val is showing: 'pct' | 'mult' | '' (nothing)
@@ -843,11 +1169,11 @@
     const p = trendPair();
     if (!p){ hideTrend(t); return; }
 
-    let dir = 'flat', kind = '', value = 0, lbl = 'vs yesterday';
+    let dir = 'flat', kind = '', value = 0, lbl = p.fair ? 'vs yesterday by now' : 'vs all of yesterday';
     if (!p.yest){
       // yesterday was a zero day: a share of zero is undefined, not infinite, so the
       // chip says what happened instead of inventing a percentage
-      if (p.today) { dir = 'up'; lbl = 'up from zero yesterday'; }
+      if (p.today) { dir = 'up'; lbl = p.fair ? 'nothing yet by now yesterday' : 'up from zero yesterday'; }
       else lbl = 'even with yesterday';
     } else {
       const pct   = ((p.today - p.yest) / p.yest) * 100;
@@ -862,7 +1188,8 @@
     setTrendValue(parts.val, kind, value);
     swapText(parts.lbl, lbl);
     t.title = 'Today ' + fmt(p.today) + ' tokens against ' + fmt(p.yest) + ' on ' + dayLabel(p.yestDate) +
-              '. Today is still counting, so it is a part day measured against a whole one.';
+              (p.fair ? ' up to the same time of day.'
+                      : '. Today is still counting, so it is a part day measured against a whole one.');
   }
 
   function statCard(k, v, s, cls){
@@ -886,6 +1213,7 @@
       statCard('Peak day', peak ? short(peak.tokens) : '-', peak && peak.tokens ? dayLabel(peak.date) : '-') +
       statCard('Cost', money(s.cost), fmt(s.requests) + ' requests') +
       (AGENTS.length > 1 ? statCard('Split', splitV, splitS, 'pair') : '');
+    [...$('stats').children].forEach((el, i) => el.style.setProperty('--i', i));
   }
 
   function renderRows(){
@@ -893,13 +1221,13 @@
     if (!days.length){ $('rows').innerHTML = '<div class="empty">No history yet.</div>'; return; }
     const max = Math.max(1, ...days.map(d => d.tokens));
     let html = '';
-    for (const d of days){
+    for (const [i, d] of days.entries()){
       const w = (d.tokens / max) * 100;
       const segs = AGENTS.map((a) => {
         const share = d.tokens ? w * (tokensOf(d, a.id) / d.tokens) : 0;
         return '<b style="width:' + share.toFixed(2) + '%;background:' + esc(a.color) + '"></b>';
       }).join('');
-      html += '<div class="row' + (d.date === hist.todayDate ? ' today' : '') + '">' +
+      html += '<div class="row' + (d.date === hist.todayDate ? ' today' : '') + '" style="--i:' + Math.min(i + 4, 18) + '">' +
         '<span class="dt">' + (d.date === hist.todayDate ? 'Today' : dayLabel(d.date)) + '</span>' +
         '<span class="track">' + segs + '</span>' +
         '<span class="tk">' + short(d.tokens) + '</span>' +
@@ -950,7 +1278,7 @@
       const cx = padL + slot * i + slot / 2;
       const x = cx - bw / 2;
       const total = d.tokens;
-      const hTot = total ? Math.max(2, (total / max) * plotH) : 0;
+      const hTot = total ? Math.max(2, (total / max) * plotH * barGrowth(i, n)) : 0;
       const base = padT + plotH;
       const isToday = d.date === hist.todayDate;
       const alpha = isToday ? 1 : 0.82;
@@ -1038,8 +1366,15 @@
   // ---- sheet open and close ----
   function openSheet(){
     $('sheet').classList.add('open');
-    loadHistory();
-    setTimeout(()=>{ if (hist) drawChart(); }, 320);   // once the transition settles
+    movePill();
+    fresh = true;
+    if (hist){ renderHistory(); setTimeout(loadHistory, 1200); }   // what is known now, the news after
+    else loadHistory();
+  }
+  function movePill(){
+    const on = $('seg').querySelector('.on');
+    $('pill').style.width = on.offsetWidth + 'px';
+    $('pill').style.transform = 'translateX(' + on.offsetLeft + 'px)';
   }
   function closeSheet(){ $('sheet').classList.remove('open'); hideTip(); }
 
@@ -1050,6 +1385,22 @@
     $('chart').addEventListener('touchmove',  showTip, {passive:true});
     $('chart').addEventListener('touchend',   ()=>setTimeout(hideTip, 1800));
 
+    // A touch on a dark screen only wakes it. It must not press what was hidden there.
+    document.addEventListener('click', (e)=>{
+      if (document.body.classList.contains('asleep')){ e.stopPropagation(); e.preventDefault(); }
+      stayAwake();
+    }, true);
+    $('night').addEventListener('click', ()=>setNight(!night, 3000));   // soon, so you see what it does
+    setNight(night);
+
+    // the details stay open or closed on this device
+    function setDetails(open){
+      $('usage').setAttribute('aria-expanded', String(open));
+      try{ localStorage.setItem('details', open ? '1' : '0'); }catch(e){}
+    }
+    $('usage').addEventListener('click', ()=>setDetails($('usage').getAttribute('aria-expanded') !== 'true'));
+    try{ if (localStorage.getItem('details') === '1') setDetails(true); }catch(e){}
+
     $('hist').addEventListener('click', openSheet);
     $('spark').addEventListener('click', openSheet);
     $('close').addEventListener('click', closeSheet);
@@ -1059,23 +1410,25 @@
     $('seg').addEventListener('click', (e)=>{
       const b = e.target.closest('button'); if (!b) return;
       range = b.dataset.days;
-      for (const el of $('seg').children) el.classList.toggle('on', el === b);
+      for (const el of $('seg').querySelectorAll('button')) el.classList.toggle('on', el === b);
+      movePill();
+      fresh = true;
       loadHistory();
     });
 
     let rt = null;
     window.addEventListener('resize', ()=>{
       clearTimeout(rt);
-      rt = setTimeout(()=>{ if (hist) { drawChart(); renderSpark(); } }, 150);
+      rt = setTimeout(()=>{ movePill(); if (hist) { drawChart(); renderSpark(); } }, 150);
     });
 
     // ---- reset, two taps, so a stray touch cannot wipe the count ----
     let armed = false, armTimer = null;
-    function disarm(){ armed = false; $('reset').textContent = 'Reset'; $('reset').classList.remove('arm'); }
+    function disarm(){ armed = false; swapText($('resetText'), 'Reset'); $('reset').classList.remove('arm'); }
     $('reset').addEventListener('click', async ()=>{
       if (!armed){
         armed = true;
-        $('reset').textContent = 'Confirm?';
+        swapText($('resetText'), 'Confirm?');
         $('reset').classList.add('arm');
         armTimer = setTimeout(disarm, 3000);     // auto cancel if not confirmed
         return;
@@ -1113,10 +1466,12 @@
       hasBalance = !!c.hasBalance;
       cfgTitle = c.title || cfgTitle;
     }catch(e){
-      $('sub').textContent = 'cannot reach the meter';
+      say('cannot reach the meter');
     }
     buildChrome();
+    paintCount();
     wireUp();
+    setTimeout(()=>document.body.classList.remove('enter'), 2200);
     connect();
     sync();
     setInterval(sync, 30000);

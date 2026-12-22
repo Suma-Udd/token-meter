@@ -71,13 +71,19 @@ If your client insists on appending `/v1` itself, that is fine. Both `http://127
 
 **The main screen** is one big number: tokens today. It rolls up while a response streams, then settles on the exact official count the moment the provider reports it. The roll is timed to the size of the change, so a small correction glides in under half a second and a big batch takes a couple of seconds instead of jumping. If the official count differs meaningfully from the live estimate, the number gets a brief green or red halo. Tiny corrections just ease in.
 
-Under the number sits a 14 day strip and a "vs yesterday" chip that counts and turns its arrow as today catches up. Four tiles carry cost today, request count, tokens per minute, and your account balance if your provider exposes one.
+Under the number sits a 14 day strip and a "vs yesterday by now" chip that compares today with what yesterday had reached at the same time of day. Four tiles carry cost today with the month so far and where it is heading, request count, tokens per minute, and your account balance with roughly how many days it will last, if your provider exposes one.
 
-**The cache cards** split today's usage three ways: cache hits, cache misses and output. Each card shows the tokens, its share of your input, what it cost, and the rate in force right now. This is usually the most useful part of the screen, because it shows that a huge token count can be mostly cheap cached input.
+**The cost bar** shows where today's money went: cached input, new input and output. Tap it for the tokens, the share of your input and the rate in force right now. It is split by cost and not by tokens, because a huge token count is often nearly all cheap cached input.
+
+**Movement always means something.** Digits turn like a real counter, numbers count to their new value, a tile lights up when its number changes, and the name of the working agent shimmers. When nothing happens, nothing moves. If your device is set to reduce motion, everything just appears.
 
 **The history sheet**, opened by tapping History or the strip, has 7 day, 30 day and all time views, five summary cards, a stacked bar chart with a tooltip on every day, and a per day list going back to the day you started.
 
 ![The history sheet](docs/history.png)
+
+**Night** is for a screen on a stand. When no agent has worked for a minute, everything goes dark except a dim number. It comes back when an agent starts or when you touch it. Each screen remembers its own setting.
+
+**Phone alerts**, off by default, message you when the balance is running out or an agent suddenly spends far more than usual. See [Phone alerts](#phone-alerts).
 
 **Reset** takes two taps, so a stray touch cannot wipe your count.
 
@@ -122,7 +128,10 @@ Everything lives in `data/usage-YYYY-MM-DD.json`, one small file per day. Plain 
 | `upstream.url` | Your provider's base URL, the one you are replacing. A path like `/v1` on the end is fine. |
 | `pricing` | What each part of a request costs. See below. |
 | `balance` | Optional. Set to `null` to hide the balance tile. |
-| `agents[]` | One entry per agent. Each needs a unique `id` and a unique `port`. `label` and `color` are what you see. `short` is the two letter tag in the footer. `hosts` is optional, see below. |
+| `alerts` | Optional. Messages to your phone. Off unless you add it. See [Phone alerts](#phone-alerts). |
+| `allowHosts` | Optional. Extra names the meter may be opened under, for example `["meter.example.com"]`. Only needed if you put it behind your own domain. See the security note. |
+| `maxRequestMB` | Optional. The largest request the meter accepts, 256 by default. |
+| `agents[]` | One entry per agent. Each needs a unique `id` and a unique `port`. `label` and `color` are what you see. `short` is a two letter tag that is optional and only passed on in the API. `hosts` is optional, see below. |
 
 Up to eight agents. Colours are assigned automatically if you leave `color` out.
 
@@ -153,7 +162,9 @@ Say the same agent runs on your laptop and on a server, and you want one counter
 
 Then point the other machine's agent at `http://100.64.0.12:8123`. Both machines land in the same counter.
 
-Rules for `hosts`. Name exact addresses. `0.0.0.0` and other wildcards are refused, because a proxy port should never answer a whole network. An address that is not up yet when the meter starts, for example a VPN that connects after boot, does not stop the meter. It retries every 30 seconds until the address exists.
+Anyone who can reach that address can also see your usage and reset today's count, and your API key crosses the connection unencrypted unless the network encrypts it, which Tailscale does. Do not do this over plain Wi-Fi.
+
+Rules for `hosts`. Name exact addresses. `0.0.0.0` and other wildcards are refused, however they are written, because a proxy port should never answer a whole network. An address that is not up yet when the meter starts, for example a VPN that connects after boot, does not stop the meter. It retries every 30 seconds until the address exists.
 
 ### The balance tile
 
@@ -165,6 +176,43 @@ node meter.js
 ```
 
 This is the only situation in which the meter reads your key, and it is entirely optional. Set `"balance": null` and the tile disappears.
+
+### Phone alerts
+
+The meter can message you about two things:
+
+- **The balance is running out.** By default when it will last less than 3 days at your average of the last 7 days. This needs the balance tile to work.
+- **An agent is spending far more than usual.** By default when its last hour cost more than 4 times its normal busy hour, and at least $0.25. The meter learns what is normal from the last two weeks, so this one stays quiet until it has seen the agent work in about 10 different hours.
+
+The easiest way is [ntfy](https://ntfy.sh), a free app that needs no account. Install it, subscribe to a topic with a long name nobody would guess, and add the same topic here:
+
+```json
+"alerts": { "url": "https://ntfy.sh/some-long-name-nobody-guesses" }
+```
+
+Then send yourself a test:
+
+```bash
+node meter.js --test-alert
+```
+
+Restart the meter once it arrives. Anyone who knows the topic name can read the alerts, so treat it like a password.
+
+| Key | What it does |
+| --- | --- |
+| `url` | Where to send the message. |
+| `urlEnv` | Instead of `url`: the name of an environment variable that holds the address. |
+| `daysLeft` | Alert when the balance will last fewer days than this. 3 by default. |
+| `balanceBelow` | Alert when the balance is below this many dollars. Off by default. |
+| `burst` | How many times its normal busy hour an agent has to spend. 4 by default. |
+| `burstMin` | An hour cheaper than this never triggers it. 0.25 dollars by default. |
+| `body` | For services that want JSON. `{message}` is replaced with the text. |
+
+Set `daysLeft` or `burst` to `null` to turn that alert off.
+
+With `body` it works with most chat apps too. Discord takes a webhook address and `"body": { "content": "{message}" }`. A Telegram bot takes `https://api.telegram.org/bot<token>/sendMessage` and `"body": { "chat_id": "<your chat id>", "text": "{message}" }`.
+
+You get one message when something starts, not one every minute. The balance alert comes at most once a day, the spending one at most every 6 hours per agent. A message contains the agent's name and the amounts, never prompts or keys.
 
 ## Keeping it running
 
@@ -204,10 +252,12 @@ The page asks the browser to keep the screen on, but browsers only allow that on
 The meter has no authentication of any kind. That is deliberate for something meant to run on your own machine, and it is the one thing to understand before you change a setting.
 
 - The default binding is `127.0.0.1`, which means only your own computer can reach it. Leave it there unless you have a reason not to.
-- The agent proxy ports listen on `127.0.0.1` unless you list more addresses in an agent's `hosts`. Wildcards like `0.0.0.0` are refused there, so a proxy port can only reach the exact networks you name. Anyone who can reach such an address can send requests through it, but only with their own key, because the meter holds none.
+- The agent proxy ports listen on `127.0.0.1` unless you list more addresses in an agent's `hosts`. Wildcards like `0.0.0.0` are refused there, so a proxy port can only reach the exact networks you name. Anyone who can reach such an address can see your usage, reset today's count, and send requests through it. They need their own key for that, because the meter holds none. If your provider asks for no key, as with Ollama, they can use your model for free.
 - Setting `"host": "0.0.0.0"` puts the screen, including the reset button, on your local network with no password. Do that on your home network, not on a cafe network, and never forward the port to the internet.
+- Traffic to the meter is plain http. On one machine that does not matter. Between two machines, use a network that encrypts it, such as Tailscale.
+- Websites you visit cannot use the meter behind your back. A reset only works from the meter's own screen or from a program like `curl`, and the meter only answers to local names and addresses. If you open it through your own domain, add the name to `allowHosts`.
 - The meter does not need your API key for chat traffic. It forwards the caller's own `Authorization` header untouched and never writes it anywhere.
-- Nothing leaves your machine except the requests your agent was making anyway.
+- Nothing leaves your machine except the requests your agent was making anyway, and the balance request and alerts if you turn those on.
 
 ## How it works
 
@@ -218,6 +268,8 @@ While the response streams back, the meter tees it. It parses the `data:` lines 
 When the stream ends, the official usage chunk lands. The meter throws the estimate away and records the exact count. The number you end up with is never a guess.
 
 Non-streamed responses are simpler: it reads `usage` from the JSON body and records it.
+
+If you stop a reply in your agent, the meter hangs up on the provider too, so it does not keep writing at your cost. The provider never reports usage for a reply that was cut off, so it is not counted. The meter's log says when that happens.
 
 From that usage it takes the cached part of the prompt, the uncached rest, and the output, and prices each at the rate for that model at the time the request was sent. Providers report the cached part under one of two names, `prompt_cache_hit_tokens` or `prompt_tokens_details.cached_tokens`, and the meter reads both. If your provider reports neither, every input token is counted as uncached.
 
@@ -247,19 +299,32 @@ It will read your existing agent config, work out which base URL to change, writ
 
 **The number never moves.** Your agent is still talking to the provider directly. Check the base URL actually changed, and watch the meter's terminal output. Every counted request prints a line. No lines means no traffic is arriving.
 
+**403 with "token meter refused this".** The message says why. Usually the meter was opened under a domain name it does not know. Add that name to `allowHosts` in `meter.config.json` and restart.
+
 **"port is already in use".** Something else holds that port. Change it in `meter.config.json`, or stop the other process.
 
 **Requests work but nothing is counted.** Your provider may strip `stream_options`, in which case there is no usage chunk to read. Try a non-streamed request. If that counts and streaming does not, that is the cause.
 
 **The cost looks wrong.** The `pricing` block is plain multiplication. Check the prices are per one million tokens, that the model you run is matched by the right `models` key (the meter log prints `rate=<key>/<band>` on every request), and that `peak` is only set if your provider really has peak hours.
 
-**The cache cards say "Share of tracked input".** Part of today was counted by an older version that did not record the split. The note under the cards says how many requests are covered. It fixes itself from tomorrow.
+**The cost bar says "requests tracked".** Part of today was counted by an older version that did not record the split. The note says how many requests the bar covers. It fixes itself from tomorrow.
 
 **The cache hit share is 0%.** Your provider does not report cached tokens, or there were none. Nothing to fix in the meter.
 
 **The screen says "cannot reach the meter".** The page loaded from a stale tab or from a file, not from the meter. Open `http://localhost:8125` directly.
 
 **Nothing shows in history.** History is built from `data/usage-*.json`. It fills in as days pass. On day one you will only see today.
+
+## Upgrading from 1.2
+
+Pull, then restart the meter. Your config and history keep working. The meter now also saves when during the day tokens were counted. Days saved before the upgrade do not have that, so the chip says "vs all of yesterday" until there is a yesterday it can compare fairly. That takes a day at most.
+
+## Upgrading from 1.1
+
+Pull, then restart the meter. Your config and history keep working. Two things behave differently:
+
+- A reply you stop halfway is no longer counted, because the meter now stops it at the provider too.
+- If you reach the meter through your own domain name, add that name to `allowHosts`. Local names, IP addresses and Tailscale names work without it.
 
 ## Upgrading from 1.0
 
@@ -270,7 +335,7 @@ git pull
 node meter.js
 ```
 
-Your config keeps working, including the old flat pricing block. Your history keeps working too: day files from 1.0 have no cache split, so for those days, and for the part of today counted before the upgrade, the cache cards say how much they cover. Prices are applied to new requests only. Old days keep the cost they were recorded with.
+Your config keeps working, including the old flat pricing block. Your history keeps working too: day files from 1.0 have no cache split, so for those days, and for the part of today counted before the upgrade, the cost bar says how much it covers. Prices are applied to new requests only. Old days keep the cost they were recorded with.
 
 If you were on DeepSeek, the old example prices are out of date. Copy the `pricing` block from `meter.config.example.json` into your config to get the current table with peak hours.
 

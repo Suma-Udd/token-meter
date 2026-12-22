@@ -107,17 +107,19 @@ Some more things worth knowing:
 From top to bottom:
 
 - **The dot in the corner** pulses while a reply is streaming.
-- **The big number** is all tokens today, input and output, all agents together.
-- **The line under it** says what is going on: `idle`, `streaming`, `reconnecting`, `reset` or `new day`.
-- **"vs yesterday"** compares today so far with all of yesterday. In the morning it will nearly always point down, since today has only just begun.
+- **The big number** is all tokens today, input and output, all agents together. Its digits turn like the ones on a real counter.
+- **The line under it** says what is going on: `idle`, which agent is streaming, `reconnecting`, `reset` or `new day`.
+- **"vs yesterday by now"** compares today with what yesterday had reached at the same time of day. If it says "vs all of yesterday", the meter does not know that yet, because yesterday was counted by an older version. It then compares with the whole day, so in the morning it will nearly always point down.
 - **The small bars** are the last 14 days that have data. They are squashed a bit so quiet days stay visible next to huge ones. For true proportions, look at the chart in History.
-- **Cost today** and **Requests** are what they say. One message to an agent can cause many requests, because agents often call the model again after every tool they use.
+- **Cost today** and **Requests** are what they say. The small line under the cost is what this month has cost so far, and where it ends up if you keep spending like you did in the last 7 days. One message to an agent can cause many requests, because agents often call the model again after every tool they use.
 - **Tokens / min** adds up the requests that finished in the last 60 seconds. It drops back to 0 when nothing finishes for a minute.
-- **Balance** is the money left in your account, if your provider offers that and you set it up.
-- **The three cache cards** show cached input, uncached input and output, each with its tokens and cost. The "Now $..." line is your default model's price at this moment.
+- **Balance** is the money left in your account, if your provider offers that and you set it up. Under it is roughly how long it will last at your average of the last 7 days. It is an estimate: one unusually busy day can change it.
+- **Where today's money went** splits today's cost into cached input, new input and output. Tap it to see the tokens behind each part and your default model's prices at this moment. The bar is about cost, not tokens: by tokens it would be nearly one colour, because cached input is most of them.
 - **The bottom row** shows today's tokens per agent.
 
 **History** opens a second view with 7 days, 30 days or everything, a bar per day coloured by agent, and a list of every day. Hover over a bar or touch it to see its numbers.
+
+**Night** is for a screen that stays on in a dark room. A minute after the last agent has finished, everything disappears except the number, and that turns dim. When an agent starts again, or you touch the screen, it all comes back. The number moves a little every minute so it cannot burn into the display. Tap Night again to turn it off. Every device remembers its own choice.
 
 **Reset** sets today back to zero. It asks you to tap twice. There is no undo, but earlier days are not touched.
 
@@ -189,13 +191,15 @@ Want a coding agent to do all this for you? Tell it: *"Read AGENTS.md and set up
 
 **An old phone as a display.** See [putting the screen on a spare phone](../README.md#putting-the-screen-on-a-spare-phone).
 
+**A message on your phone when money runs low.** The meter can warn you when your balance is nearly used up, or when an agent suddenly spends much more than it normally does. It is off until you set it up, which takes about two minutes with a free app. See [phone alerts](../README.md#phone-alerts).
+
 **A model running on your own computer.** This works too, for example with Ollama. The setup puts all prices at zero, so you only see tokens.
 
 After any change to `meter.config.json`, restart the meter. It only reads the file when it starts.
 
 ## Your data and your key
 
-**What is saved:** token counts, costs and request counts, one small readable file per day in the `data` folder. That is all.
+**What is saved:** token counts, costs and request counts, and how they were spread over the day, one small readable file per day in the `data` folder. If you use alerts, also when the last one was sent.
 
 **What is never saved:** your prompts, the replies and your API key. They pass through the meter's memory on the way and are not written down.
 
@@ -203,7 +207,7 @@ The meter's window also prints one line per counted request, with the time, agen
 
 **Your key** goes from your agent, through the meter, to your provider. The one exception is the balance tile. If you want it, you give the meter a key in an environment variable, and it is only used to ask for your balance.
 
-**Nothing goes anywhere else.** No account, no tracking, and the screen loads nothing from the internet.
+**Nothing goes anywhere else**, unless you turn on alerts. Then the text of each alert, with the agent's name and the amounts, goes to the service you picked. No account, no tracking, and the screen loads nothing from the internet.
 
 To back up your history, copy the `data` folder. To erase it, stop the meter and delete the folder.
 
@@ -214,18 +218,18 @@ There is no password. With the normal settings only your own computer can connec
 Two settings let other devices in. Know what each one opens before you use it:
 
 - **`ui.host` set to `0.0.0.0`** lets anyone on your network open the screen, see your usage and your balance, and press Reset.
-- **`hosts` on an agent** lets anyone who can reach that address send requests through the meter, and also see your usage and reset it. They need their own API key, unless your provider does not ask for one, as with a local model. Then they can use your model for free.
+- **`hosts` on an agent** lets anyone who can reach that address send requests through the meter, and also see your usage and reset it. To send requests they need their own API key, unless your provider does not ask for one, as with a local model. Then they can use your model for free.
 
 Also, the connection between your agent and the meter is not encrypted. On one computer that does not matter. Between two computers it does, because your API key travels on it. Use a private network that encrypts traffic, such as Tailscale, and never open these ports to the internet.
 
-One more limit, even with the normal settings: the meter does not check who is asking for a reset. A web page open in a browser on the same computer could trigger one. That would clear today's count. It could not touch earlier days or your key.
+Websites you visit are kept out. A page open in your browser cannot reset your count or read your usage, because the meter checks where such a request comes from. It also only answers to local names and addresses. If you open it through a domain name of your own, add that name to `allowHosts` in the config.
 
 ## What it does not do
 
-- **It does not limit anything.** It counts spending. It will not stop an agent that spends too much.
+- **It does not limit anything.** It counts spending, and it can warn you. It will not stop an agent that spends too much.
 - **It does not see traffic that skips it.** If an agent still uses the provider's own address, the meter knows nothing about it.
 - **It does not look backwards.** Counting begins when you start using it.
-- **It does not stop a reply you cancelled.** If you press stop in your agent, the meter keeps the request to the provider open until the reply is finished. You may pay for the rest of that reply, and it is counted.
+- **It does not count a reply you stopped.** If you press stop in your agent, the meter hangs up on the provider too, so the rest is not written at your cost. But the provider only reports the token count at the end, so for a stopped reply there is no real number to save. You may still pay for the part that was already done, which makes your bill slightly higher than the meter says.
 - **It does not understand Anthropic's own API format.** It needs the OpenAI style that most providers offer. Claude works through a gateway that speaks that style.
 - **It only counts chat.** Embeddings, images and so on still work, they are just not counted.
 
@@ -240,6 +244,8 @@ Look at the meter's own window first. Every counted request prints a line there,
 **Your agent says it cannot connect.** The meter is not running, or the port is wrong. If your agent runs inside a container such as Docker, `127.0.0.1` means the container and not your computer, so it needs a different address.
 
 **Your agent works, but only some requests are counted.** Your provider may not report usage for replies that arrive bit by bit. The meter never makes up a number, so it counts nothing for those.
+
+**You see "token meter refused this".** The message says why. Usually you opened the meter through a domain name it does not know. Add the name to `allowHosts` in `meter.config.json` and restart.
 
 **The cost is wrong.** Compare the prices in `meter.config.json` with your provider's price page. They must be per **one million** tokens. If you left the `pricing` part out completely, the meter is using DeepSeek's prices.
 

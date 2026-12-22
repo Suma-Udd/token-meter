@@ -10,8 +10,11 @@ ExecStart=/usr/bin/node %h/token-meter/meter.js
 Restart=always
 RestartSec=2
 
-# Optional. Only needed if you want the account balance tile.
-# Environment=TOKEN_METER_API_KEY=your-key-here
+# Optional. Only needed if you want the account balance tile. Keep the key in
+# its own file that only you can read, not in here:
+#   echo 'TOKEN_METER_API_KEY=your-key-here' > ~/.config/token-meter.env
+#   chmod 600 ~/.config/token-meter.env
+# EnvironmentFile=%h/.config/token-meter.env
 
 [Install]
 WantedBy=default.target
