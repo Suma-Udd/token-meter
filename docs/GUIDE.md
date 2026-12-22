@@ -107,7 +107,6 @@ Some more things worth knowing:
 From top to bottom:
 
 - **The dot in the corner** pulses while a reply is streaming.
-- **The glow behind the number** is the colour of the agent that is streaming. It is brighter and moves faster when the text comes in faster. Two agents at once give two colours side by side. A dark background means nothing is running. If your device is set to reduce motion, the glow stays still.
 - **The big number** is all tokens today, input and output, all agents together.
 - **The line under it** says what is going on: `idle`, which agent is streaming, `reconnecting`, `reset` or `new day`.
 - **"vs yesterday by now"** compares today with what yesterday had reached at the same time of day. If it says "vs all of yesterday", the meter does not know that yet, because yesterday was counted by an older version. It then compares with the whole day, so in the morning it will nearly always point down.

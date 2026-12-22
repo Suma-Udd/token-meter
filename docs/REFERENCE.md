@@ -419,7 +419,7 @@ On load it reads `/api/config`, builds one series per agent, then opens the even
 - **Halo on the number after a correction.** Only when `delta` is at least 500 tokens **and** at least 0.5% of today's total. A long reply that was not streamed can get a green one too, since its `delta` is its whole output.
 - **"vs yesterday by now"** uses `yesterdaySoFar`. Without it, it compares with the whole day and says "vs all of yesterday". It shows a percentage, or a multiplier from 10 times upward.
 - **Small bars** are compressed (power 0.55). The history chart is linear.
-- **Glow behind the number.** `busy` holds one entry per agent with a reply in flight, filled by `tick`, `hello` and `heartbeat` and removed by that agent's `reconcile`. Speed is output tokens per second over about 1.5 seconds, from the steps in `estTokens`. An agent that is working but sends no text glows at 35%. `FULL_SPEED` (120 tokens per second) gives the full glow. The colour is the agent's `color`. The animation loop stops once everything has faded out, and with reduced motion on, nothing moves.
+- **Who is working.** `busy` holds one entry per agent with a reply in flight, filled by `tick`, `hello` and `heartbeat` and removed by that agent's `reconcile`. The live number adds up their estimates, the line under it names the agent, and its name in the bottom row turns white.
 - **Cost bar** is split by `cacheHitCost`, `cacheMissCost` and `outputCost`. If all prices are 0, it is split by tokens and its title says so. Open or closed is kept in `localStorage`.
 - **Rates in the cost bar** are the default model's. With several models in use, they do not explain the cost above them exactly.
 - **Night mode** adds the class `asleep` to `body` 60 seconds after the last tick, reconcile, heartbeat with a reply in flight, or touch. The setting is in `localStorage`, so it belongs to one browser. If the meter cannot be reached, the word `reconnecting` stays visible.
@@ -523,7 +523,6 @@ Where to go for common changes:
 | Add an alert rule | `normalizeAlerts()`, then a check that calls `raise()` |
 | Add something to the day files | `blankTotals()`, `loadToday()`, `dayRow()`. Give a missing value a default. |
 | Add an event | `broadcast()` in the server, `connect()` in the screen |
-| Change how the glow reacts | `FULL_SPEED`, `SPEED_WINDOW` and `glowFrame()` in the screen |
 | Change how the number moves | `ROLL_MIN`, `ROLL_MAX` and `ROLL_PER` in the screen |
 
 After editing `meter.js`, restart the process. There is no hot reload.

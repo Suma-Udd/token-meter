@@ -9,7 +9,7 @@
   :root{
     --bg:#0a0a0c;
     --fg:#f5f5f7;
-    --muted:#a6a6b0;
+    --muted:#8a8a93;
     --hair:rgba(255,255,255,.08);
     --tile:rgba(255,255,255,.035);
     --accent:#0a84ff;
@@ -19,9 +19,7 @@
   *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
   html,body{height:100%}
   body{
-    background:
-      radial-gradient(120% 90% at 50% -10%, rgba(10,132,255,.05), transparent 60%),
-      var(--bg);
+    background:var(--bg);
     color:var(--fg);
     font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,system-ui,sans-serif;
     -webkit-font-smoothing:antialiased;
@@ -31,13 +29,6 @@
     padding:clamp(14px,3.5vmin,40px);
     user-select:none;
   }
-
-  /* ---- the glow: two soft discs per agent, behind the number ---- */
-  /* Only opacity and transform change while it runs, so it stays cheap on an old tablet. */
-  .glow{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-  .glow i{position:absolute;left:50%;top:var(--aim,38%);width:130vmax;height:130vmax;margin:-65vmax 0 0 -65vmax;
-    border-radius:50%;opacity:0;visibility:hidden;will-change:transform,opacity;transition:top .4s cubic-bezier(.32,.72,0,1)}
-  .glow i + i{width:80vmax;height:80vmax;margin:-40vmax 0 0 -40vmax}
 
   /* ---- top bar ---- */
   .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}
@@ -87,8 +78,8 @@
     transition:opacity .32s cubic-bezier(0.32,0.72,0,1),transform .32s cubic-bezier(0.32,0.72,0,1),
                color .28s ease,border-color .28s ease,background-color .28s ease}
   .trend.show{opacity:1;transform:none}
-  .trend.up{color:var(--green);border-color:rgba(48,209,88,.28);background:linear-gradient(rgba(48,209,88,.10),rgba(48,209,88,.10)),rgba(10,10,14,.5)}
-  .trend.down{color:#64b5ff;border-color:rgba(100,181,255,.32);background:linear-gradient(rgba(10,132,255,.10),rgba(10,132,255,.10)),rgba(10,10,14,.5)}
+  .trend.up{color:var(--green);border-color:rgba(48,209,88,.28);background:rgba(48,209,88,.10)}
+  .trend.down{color:var(--accent);border-color:rgba(10,132,255,.28);background:rgba(10,132,255,.10)}
   .trend.flat{color:var(--muted)}
   /* one glyph serves both directions: it rotates, so the arrow turns instead of popping */
   .trend .ar{display:inline-block;font-style:normal;font-size:.9em;line-height:1;
@@ -122,7 +113,7 @@
   /* ---- tiles ---- */
   .tiles{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(8px,1.6vmin,16px);margin-top:auto}
   .tiles.nobal{grid-template-columns:repeat(3,1fr)}
-  .tile{background:linear-gradient(var(--tile),var(--tile)),rgba(10,10,14,.4);border:1px solid var(--hair);border-radius:16px;
+  .tile{background:var(--tile);border:1px solid var(--hair);border-radius:16px;
     padding:clamp(10px,2vmin,20px) clamp(12px,2.2vmin,22px);display:flex;flex-direction:column;gap:.35em}
   .tile.hide{display:none}
   .tile .k{font-size:clamp(9px,1.3vmin,12px);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600}
@@ -135,11 +126,10 @@
     gap:clamp(12px,4vmin,40px);
     margin-top:clamp(10px,2vmin,18px);font-size:clamp(11px,1.7vmin,16px);color:var(--muted);font-weight:600}
   .split{display:flex;align-items:center;gap:.55em;letter-spacing:.03em}
-  .split .pip{width:10px;height:10px;border-radius:3px;transition:box-shadow .4s ease}
-  .split.on .pip{box-shadow:0 0 0 4px var(--ring)}
+  .split .pip{width:10px;height:10px;border-radius:3px}
   .split.on .nm{color:var(--fg)}
   .split b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:700}
-  .split .nm{color:var(--muted)}
+  .split .nm{color:var(--muted);transition:color .3s ease}
   .splitnote{text-align:center;flex:0 0 auto;margin-top:6px;font-size:10px;
     color:var(--muted);letter-spacing:.03em}
   @media (max-width:420px){.foot{gap:16px;font-size:11px}.split{gap:.4em}}
@@ -149,7 +139,7 @@
   .hero{min-height:max-content;padding-bottom:clamp(8px,1.6vmin,16px)}
   .usage{flex:0 0 auto;appearance:none;display:block;width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer;
     margin-top:clamp(8px,1.6vmin,16px);border:1px solid var(--hair);border-radius:16px;
-    background:linear-gradient(var(--tile),var(--tile)),rgba(10,10,14,.4);
+    background:var(--tile);
     padding:clamp(12px,2vmin,20px) clamp(12px,2.2vmin,22px);font-variant-numeric:tabular-nums}
   .usage:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .uhead{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;font-weight:600}
@@ -202,7 +192,6 @@
   body.asleep{background:#000;overflow:hidden;cursor:none}
   body.asleep :is(.top,.label,.spark,.tiles,.usage,.foot,.splitnote,.delta),
   body.asleep:not(.lost) .sub{opacity:0;visibility:hidden}
-  body.asleep .glow{display:none}
   body.asleep .count{color:rgba(245,245,247,.3);text-shadow:none;transition:color 1.2s ease}
   body.asleep.lost .sub{opacity:.45}
   body.asleep.lost .trend{display:none}
@@ -276,8 +265,6 @@
 </style>
 </head>
 <body>
-  <div class="glow" id="glow" aria-hidden="true"></div>
-
   <div class="top">
     <div class="brand"><span class="dot" id="dot"></span><span id="brand">Live Tokens</span></div>
     <div class="actions">
@@ -470,7 +457,7 @@
 
   document.addEventListener('visibilitychange', ()=>{
     if (document.hidden){ snapToTarget(); snapTrend(); }   // correct on return, without animating in the dark
-    else { startTween(); if (busy.size) glowStart(); }      // back in view: roll anything still pending
+    else startTween();                                      // back in view: roll anything still pending
   });
 
   // ---- where today's input and output went ----
@@ -527,7 +514,7 @@
     $('brand').textContent = cfgTitle;
 
     $('foot').innerHTML = AGENTS.map((a) =>
-      '<span class="split" id="sp-' + esc(a.id) + '" style="--ring:' + rgba(a.color, .3) + '"><span class="pip" style="background:' + esc(a.color) + '"></span>' +
+      '<span class="split" id="sp-' + esc(a.id) + '"><span class="pip" style="background:' + esc(a.color) + '"></span>' +
       '<span class="nm">' + esc(a.short) + '</span><b id="ag-' + esc(a.id) + '">0</b></span>'
     ).join('');
 
@@ -606,28 +593,17 @@
     setTimeout(()=>{ c.classList.remove('up','down'); d.classList.remove('show'); }, 1100);
   }
 
-  // ---- who is working, and how fast ----
-  // One entry per agent with a reply in flight. `speed` is output tokens per
-  // second, smoothed: every tick adds to it and it drains between ticks.
+  // ---- who is working ----
+  // One entry per agent with a reply in flight: its live estimate, and when it
+  // was last heard from.
   const busy = new Map();
-  const SPEED_WINDOW = 1.5;     // s: how far back the speed looks
-  const FULL_SPEED   = 120;     // tokens per second that give the full glow
-  const JUMP         = 400;     // a bigger step is another reply of the same agent, not speed
-  const QUIET        = 45000;   // ms: no text for this long and no heartbeat names it, so it is gone
-
-  const speedNow = (a, now) => a.speed * Math.exp(-(now - a.at) / 1000 / SPEED_WINDOW);
+  const QUIET = 45000;          // ms: no text for this long and no heartbeat names it, so it is gone
 
   function working(id, est){
     if (!id) return;
-    const now = performance.now();
-    const a = busy.get(id) || { est: 0, speed: 0, at: now };
-    a.speed = speedNow(a, now);
-    if (typeof est === 'number'){
-      const step = est - a.est;
-      if (step > 0 && step < JUMP) a.speed += step / SPEED_WINDOW;
-      a.est = est;
-    }
-    a.at = now;
+    const a = busy.get(id) || { est: 0, at: 0 };
+    if (typeof est === 'number') a.est = est;
+    a.at = performance.now();
     busy.set(id, a);
     showWork();
   }
@@ -651,90 +627,12 @@
       if (el) el.classList.toggle('on', busy.has(a.id));
     }
     setLive(busy.size > 0);
-    if (busy.size) glowStart();         // it stops by itself once it has faded out
   }
 
   function workText(){
     if (busy.size > 1) return busy.size + ' agents streaming';
     const a = AGENTS.find((x) => busy.has(x.id));
     return a ? a.label + ' streaming' : 'streaming';
-  }
-
-  // ---- the glow ----
-  // Each agent lights the space behind the number in its own colour. It gets
-  // brighter and breathes faster the faster the text arrives. Several agents at
-  // once move apart so every colour stays visible.
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const FRAME = 33;             // ms: the movement is slow, 30 frames a second is plenty
-  let lights = [], glowRaf = null, glowLast = 0;
-
-  // a deeper, more saturated version of a colour for the outer part of a light
-  function deep(hex, a){
-    const m = rgba(hex, a).match(/[\d.]+/g).map(Number);
-    const c = m.slice(0, 3).map((v) => Math.round(255 * Math.pow(v / 255, 1.5)));
-    return 'rgba(' + c.join(',') + ',' + a + ')';
-  }
-
-  function buildGlow(){
-    lights = AGENTS.map((a, i) => {
-      const outer = document.createElement('i'), inner = document.createElement('i');
-      outer.style.background = 'radial-gradient(closest-side,' + deep(a.color, .48) + ',' + deep(a.color, .31) + ' 25%,' +
-        deep(a.color, .15) + ' 50%,' + deep(a.color, .05) + ' 75%,transparent)';
-      inner.style.background = 'radial-gradient(closest-side,' + rgba(a.color, .42) + ',' + rgba(a.color, .22) + ' 35%,' +
-        rgba(a.color, .07) + ' 68%,transparent)';
-      const pair = document.createElement('div');
-      pair.append(outer, inner);
-      $('glow').append(pair);
-      return { id: a.id, els: [outer, inner], level: 0, x: 0, phase: i * 2 };
-    });
-    new ResizeObserver(aimGlow).observe(document.querySelector('.hero'));
-    window.addEventListener('resize', aimGlow);
-    aimGlow();
-  }
-
-  // keep the light behind the number, wherever the layout puts it
-  function aimGlow(){
-    if (document.body.classList.contains('asleep')) return;
-    const r = $('count').getBoundingClientRect();
-    $('glow').style.setProperty('--aim', Math.round(r.top + window.scrollY + r.height / 2) + 'px');
-  }
-
-  function glowStart(){
-    if (glowRaf != null || document.hidden) return;
-    glowLast = performance.now();
-    glowRaf = requestAnimationFrame(glowFrame);
-  }
-
-  function glowFrame(now){
-    if (now - glowLast < FRAME - 4){ glowRaf = requestAnimationFrame(glowFrame); return; }
-    const dt = Math.min(.1, (now - glowLast) / 1000), still = calm.matches;
-    glowLast = now;
-    const ease = (from, to, time) => still ? to : from + (to - from) * (1 - Math.exp(-dt / time));
-    const tall = innerHeight > innerWidth;
-    const on = lights.filter((l) => busy.has(l.id));
-    let lit = false;
-    for (const l of lights){
-      const a = busy.get(l.id), pace = a ? Math.min(1, speedNow(a, now) / FULL_SPEED) : 0;
-      const side = a && on.length > 1 ? on.indexOf(l) / (on.length - 1) * 2 - 1 : a ? 0 : l.x;
-      if (l.level < .02) l.x = side;            // a light that was off starts where it belongs
-      l.x = ease(l.x, side, .9);
-      // it fades slowly, so the short gap between two replies of one task does not flicker
-      l.level = ease(l.level, a ? .35 + .65 * pace : 0, a ? .7 : 2);
-      l.pace = ease(l.pace || 0, pace, .8);
-      l.phase += dt * (.8 + 2.6 * l.pace);
-      const show = l.level > .01;
-      lit = lit || show || !!a;
-      l.els.forEach((el, k) => {
-        el.style.visibility = show ? 'visible' : 'hidden';
-        if (!show) return;
-        const p = still ? 0 : l.phase, wave = Math.sin(p * (k ? 1.3 : 1) + k), L = l.level;
-        const x = l.x * 27 + (k ? 5 : 2) * Math.sin(p * .43 + k * 2) * L;
-        const y = l.x * (tall ? 17 : 3) + (k ? 4 : 2) * Math.cos(p * .37 + k) * L;
-        el.style.opacity = (L * (.86 + .14 * wave)).toFixed(3);
-        el.style.transform = 'translate(' + x.toFixed(2) + 'vw,' + y.toFixed(2) + 'vh) scale(' + (.72 + .34 * L + .05 * wave * L).toFixed(4) + ')';
-      });
-    }
-    glowRaf = lit && !document.hidden ? requestAnimationFrame(glowFrame) : null;
   }
 
   function setLive(on){
@@ -1364,7 +1262,6 @@
     }
     buildChrome();
     wireUp();
-    buildGlow();
     connect();
     sync();
     setInterval(sync, 30000);

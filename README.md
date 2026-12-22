@@ -73,8 +73,6 @@ If your client insists on appending `/v1` itself, that is fine. Both `http://127
 
 Under the number sits a 14 day strip and a "vs yesterday by now" chip that compares today with what yesterday had reached at the same time of day. Four tiles carry cost today with the month so far and where it is heading, request count, tokens per minute, and your account balance with roughly how many days it will last, if your provider exposes one.
 
-**The glow** behind the number shows who is working. It takes the colour of the agent that is streaming, and gets brighter and faster with the speed of the text. When several agents stream at once, their colours sit side by side. When nothing runs, it is dark.
-
 **The cost bar** shows where today's money went: cached input, new input and output. Tap it for the tokens, the share of your input and the rate in force right now. It is split by cost and not by tokens, because a huge token count is often nearly all cheap cached input.
 
 **The history sheet**, opened by tapping History or the strip, has 7 day, 30 day and all time views, five summary cards, a stacked bar chart with a tooltip on every day, and a per day list going back to the day you started.
