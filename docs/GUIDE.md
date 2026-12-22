@@ -123,7 +123,7 @@ From top to bottom:
 
 **Reset** sets today back to zero. It asks you to tap twice. There is no undo, but earlier days are not touched.
 
-**Fullscreen** is for an old phone or tablet on a stand. The page also asks the device not to go to sleep, but browsers only allow that on `localhost` or over https. On a phone that opens a plain `http://192.168...` address, set the phone's own screen timeout to never instead.
+**Fullscreen** is for an old phone or tablet on a stand. An iPhone has no full screen for web pages, so there tap **Share**, then **Add to Home Screen**, and open it from the new icon. The page fits phones, tablets and monitors, upright and on their side. The page also asks the device not to go to sleep, but browsers only allow that on `localhost` or over https. On a phone that opens a plain `http://192.168...` address, set the phone's own screen timeout to never instead.
 
 ## What counts as a day
 

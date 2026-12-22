@@ -5,7 +5,7 @@ Everything needed to install, configure, debug or change Token Meter without rea
 - Doing a fresh install for a user? Follow the checklist in [AGENTS.md](../AGENTS.md) and come back here for detail.
 - Explaining it to a person? Use the [plain guide](GUIDE.md).
 
-Describes version 1.4.0. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
+Describes version 1.4.1. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
 
 1. [Facts to hold on to](#1-facts-to-hold-on-to)
 2. [Files](#2-files)
@@ -424,6 +424,8 @@ On load it reads `/api/config`, builds one series per agent, then opens the even
 - **Cost bar** is split by `cacheHitCost`, `cacheMissCost` and `outputCost`. If all prices are 0, it is split by tokens and its title says so. Open or closed is kept in `localStorage`.
 - **Rates in the cost bar** are the default model's. With several models in use, they do not explain the cost above them exactly.
 - **Night mode** adds the class `asleep` to `body` as soon as it is turned on with no reply in flight, and otherwise 60 seconds after the last tick, reconcile, heartbeat with a reply in flight, or touch. The setting is in `localStorage`, so it belongs to one browser. If the meter cannot be reached, the word `reconnecting` stays visible.
+- **Layout.** `--edge` keeps everything clear of notches, rounded corners and the home bar, and caps the width at 1800px. The big number is sized by width, height and `--ems`, its own width at the current number of digits. `(pointer:coarse)` gives touch screens bigger buttons, 480px and below is an upright phone, and below 500px of height a phone on its side gets two columns.
+- **Fullscreen** uses the browser's own full screen. Safari on an iPhone has none, so the button explains Add to Home Screen there. Opened from a Home Screen, the button is hidden.
 - **Wake lock** needs a secure context in browsers: `localhost` or https. It does nothing on a phone that opens `http://<lan address>`.
 
 Editing `ui/index.html` only needs a page reload.

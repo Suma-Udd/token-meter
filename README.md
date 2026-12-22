@@ -243,7 +243,7 @@ This is what the layout was built for. An old phone on a stand, plugged in, show
 
 1. Set `"host": "0.0.0.0"` in `meter.config.json` and restart.
 2. Find your computer's local address, something like `192.168.1.40`.
-3. Open `http://192.168.1.40:8125` on the phone and tap Fullscreen.
+3. Open `http://192.168.1.40:8125` on the phone and tap Fullscreen. On an iPhone, tap Share and then Add to Home Screen instead, and open it from there. Safari on an iPhone has no full screen of its own.
 
 The page asks the browser to keep the screen on, but browsers only allow that on `localhost` or over https. On a phone opening a plain `http://` address, turn off the phone's own screen timeout instead. The layout is height aware and has been checked on wide phone screens, tablets in both orientations, and desktop.
 

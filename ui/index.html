@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a0a0c">
+<!-- added to a Home Screen it opens without the browser around it, the only full screen an iPhone has -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Live Tokens</title>
 <style>
   :root{
@@ -17,9 +21,17 @@
     --red:#ff453a;
     --out:cubic-bezier(.2,.8,.2,1);          /* arrives fast, settles softly */
     --spring:cubic-bezier(.2,.9,.3,1.25);    /* a touch of overshoot, for small things */
+    /* the edge of the page: never under a notch, a rounded corner or the home bar,
+       and never wider than the eye can follow on a very wide monitor */
+    --pad:clamp(14px,3.5vmin,40px);
+    --wide:calc((100vw - 1800px) / 2);
+    --edge:max(var(--pad),env(safe-area-inset-top,0px)) max(var(--pad),env(safe-area-inset-right,0px),var(--wide))
+      max(var(--pad),env(safe-area-inset-bottom,0px)) max(var(--pad),env(safe-area-inset-left,0px),var(--wide));
   }
   *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
   html,body{height:100%}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  button{font-family:inherit}
   body{
     background:var(--bg);
     color:var(--fg);
@@ -28,8 +40,9 @@
     overflow:hidden;
     display:flex;flex-direction:column;
     height:100dvh;
-    padding:clamp(14px,3.5vmin,40px);
-    user-select:none;
+    padding:var(--edge);
+    -webkit-user-select:none;user-select:none;
+    touch-action:manipulation;
   }
 
   /* ---- top bar ---- */
@@ -49,8 +62,8 @@
   .fsbtn.arm{color:var(--red);border-color:rgba(255,69,58,.5);background:rgba(255,69,58,.12)}
 
   /* ---- hero ---- */
-  .hero{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative}
-  .label{font-size:clamp(10px,1.6vmin,16px);letter-spacing:.28em;text-transform:uppercase;color:var(--muted);
+  .hero{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;container-type:inline-size}
+  .label{font-size:clamp(11px,1.6vmin,16px);letter-spacing:.28em;text-transform:uppercase;color:var(--muted);
     font-weight:600;margin-bottom:.25em}
   .countwrap{position:relative;display:flex;flex-direction:column;align-items:center}
   .count{
@@ -59,7 +72,9 @@
     font-weight:700;line-height:1;letter-spacing:-.02em;
     font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;
     /* height aware, so the footer always fits no matter the screen shape */
-    font-size:clamp(48px,min(16vw,32vh),280px);
+    font-size:clamp(40px,min(16vw,32vh),280px);
+    /* and width aware, --ems is how wide the number is at this many digits */
+    font-size:clamp(30px,min(16vw,32vh,100cqw / var(--ems,6)),280px);
     transition:color .25s ease, filter .35s ease;
   }
   /* A correction haloes the number, it does not repaint it. At 200px a solid red
@@ -83,7 +98,7 @@
   .delta.show{opacity:1;translate:none}
   .delta.up{color:var(--green)} .delta.down{color:var(--red)}
   .sub{margin-top:clamp(10px,3vmin,32px);display:flex;align-items:center;gap:.7em;
-    font-size:clamp(10px,1.6vmin,15px);color:var(--muted);letter-spacing:.04em}
+    font-size:clamp(12px,1.6vmin,16px);color:var(--muted);letter-spacing:.02em}
   .trend{display:inline-flex;align-items:center;gap:.35em;padding:.25em .7em;border-radius:999px;
     border:1px solid var(--hair);background:var(--tile);font-weight:600;font-variant-numeric:tabular-nums;
     font-feature-settings:"tnum" 1;white-space:nowrap;
@@ -134,23 +149,22 @@
   .tile{background:var(--tile);border:1px solid var(--hair);border-radius:16px;
     padding:clamp(10px,2vmin,20px) clamp(12px,2.2vmin,22px);display:flex;flex-direction:column;gap:.35em}
   .tile.hide{display:none}
-  .tile .k{font-size:clamp(9px,1.3vmin,12px);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .tile .k{font-size:clamp(11px,1.4vmin,13px);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
   .tile .v{font-size:clamp(20px,4.4vmin,40px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-  .tile .s{font-size:clamp(10px,1.4vmin,13px);color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.35}
+  .tile .s{font-size:clamp(12px,1.5vmin,14px);text-wrap:balance;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.35}
   .tile .s:empty{display:none}
 
   /* ---- footer ---- */
   .foot{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
-    gap:clamp(12px,4vmin,40px);
-    margin-top:clamp(10px,2vmin,18px);font-size:clamp(11px,1.7vmin,16px);color:var(--muted);font-weight:600}
+    gap:6px clamp(16px,4vmin,40px);
+    margin-top:clamp(10px,2vmin,18px);font-size:clamp(12px,1.7vmin,16px);color:var(--muted);font-weight:600}
   .split{display:flex;align-items:center;gap:.55em;letter-spacing:.03em}
   .split .pip{width:10px;height:10px;border-radius:3px}
   .split.on .nm{color:var(--fg)}
   .split b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:700}
   .split .nm{color:var(--muted);transition:color .3s ease}
-  .splitnote{text-align:center;flex:0 0 auto;margin-top:6px;font-size:10px;
+  .splitnote{text-align:center;flex:0 0 auto;margin-top:6px;font-size:11px;
     color:var(--muted);letter-spacing:.03em}
-  @media (max-width:420px){.foot{gap:16px;font-size:11px}.split{gap:.4em}}
 
   /* ---- where today's money went: one bar, tap it for the details ---- */
   body{overflow-y:auto;overflow-x:hidden}
@@ -181,27 +195,12 @@
   .umore b{color:var(--fg);font-weight:600}
   .unote{display:block;font-size:12px;color:var(--muted);margin-top:8px;line-height:1.4}
   .unote:empty{display:none}
-  @media (max-width:640px){
-    .top{flex-wrap:wrap}.brand{font-size:10px;letter-spacing:.13em}
-    .actions{gap:5px}.fsbtn{font-size:10px;padding:6px 10px}
-  }
-  /* a short landscape screen, such as a phone on its side */
-  @media (max-height:500px) and (min-width:641px){
-    body{padding:14px}.hero{padding-bottom:6px}.count{font-size:min(12vw,20vh)}
-    .sub{margin-top:6px}.spark{display:none}.label{font-size:9px}
-    .tile{padding:8px 12px}.tile .v{font-size:20px}.tile .k{font-size:9px}
-    .tile{gap:.15em;padding:6px 12px}.tile .s{font-size:9px;line-height:1.2}
-    .usage{margin-top:8px;padding:8px 12px;border-radius:12px}.uhead{font-size:11px}.ubar{height:8px;margin:6px 0}
-    .ucols .n{font-size:11px}.ucols .m{font-size:16px;margin-top:0}
-    .foot{margin-top:8px}.splitnote{margin-top:4px;font-size:9px}
-  }
-
   @media (max-width:640px){ .tiles,.tiles.nobal{grid-template-columns:repeat(2,1fr)} }
   /* portrait tablet: a four wide rail leaves the bottom half empty, and the
      number can afford more width than the shared 16vw cap allows */
   @media (orientation:portrait) and (min-width:600px){
     .tiles,.tiles.nobal{grid-template-columns:repeat(2,1fr)}
-    .count{font-size:min(17vw,32vh)}
+    .count{font-size:min(17vw,32vh,100cqw / var(--ems,6))}
   }
 
   /* ---- movement ---- */
@@ -269,9 +268,9 @@
   /* ============ history sheet ============ */
   .sheet{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;
     /* opaque enough to stay readable where backdrop-filter is unsupported */
-    background:rgba(9,9,11,.965);-webkit-backdrop-filter:saturate(180%) blur(28px);
+    background:rgba(9,9,11,.985);-webkit-backdrop-filter:saturate(180%) blur(28px);
     backdrop-filter:saturate(180%) blur(28px);
-    padding:clamp(14px,3.5vmin,40px);
+    padding:var(--edge);padding-bottom:0;
     opacity:0;pointer-events:none;transform:translateY(14px) scale(.99);
     transition:opacity .3s ease, transform .3s cubic-bezier(.2,.8,.2,1)}
   .sheet.open{opacity:1;pointer-events:auto;transform:none}
@@ -292,16 +291,18 @@
   .fresh .row .track{animation:reveal .8s var(--out) backwards;animation-delay:calc(var(--i,1) * 45ms + .15s)}
 
   .sbody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
-    -webkit-overflow-scrolling:touch;margin-top:clamp(10px,2.2vmin,20px);padding-right:2px}
+    -webkit-overflow-scrolling:touch;margin-top:clamp(10px,2.2vmin,20px);
+    padding-bottom:max(var(--pad),env(safe-area-inset-bottom,0px))}
+  body:has(.sheet.open){overflow:hidden}
   .sbody::-webkit-scrollbar{width:6px}
   .sbody::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:99px}
 
   .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:clamp(8px,1.6vmin,14px)}
   .stat{background:var(--tile);border:1px solid var(--hair);border-radius:14px;
     padding:clamp(9px,1.8vmin,16px) clamp(11px,2vmin,18px);display:flex;flex-direction:column;gap:.3em}
-  .stat .k{font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .stat .k{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
   .stat .v{font-size:clamp(17px,3.2vmin,28px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-  .stat .s{font-size:11px;color:var(--muted);font-weight:500}
+  .stat .s{font-size:12px;color:var(--muted);font-weight:500}
   /* the split card carries one number per agent, so it needs smaller value
      type to stay on one line and keep the row heights even */
   .stat.pair .v{font-size:clamp(14px,2.4vmin,20px)}
@@ -340,6 +341,61 @@
     .row .ct{display:none}
   }
 
+  /* ---- fingers: every button is at least 44px to touch, also where it looks smaller ---- */
+  .fsbtn{position:relative;white-space:nowrap}
+  #fs svg{display:none;width:16px;height:16px}
+  @media (pointer:coarse){
+    .fsbtn{min-height:38px;padding:0 15px;font-size:13px;letter-spacing:.02em}
+    .fsbtn::after,.seg button::after{content:"";position:absolute;inset:-4px -2px}
+    .seg button{min-height:34px;padding:0 15px;font-size:13px}
+    .seg button::after{inset:-6px 0}
+  }
+  /* a tablet is read from further away than a phone */
+  @media (pointer:coarse) and (min-width:700px) and (min-height:501px){
+    .label,.tile .k,.stat .k,.splitnote,.legend{font-size:max(12px,1.5vmin)}
+    .sub{font-size:max(15px,1.9vmin)}.uhead,.tile .s,.umore>span,.unote,.stat .s,.row{font-size:14px}
+    .ucols .n{font-size:13px}.foot{font-size:max(14px,1.8vmin)}
+  }
+  @media (pointer:coarse) and (min-width:900px) and (max-height:720px){.splitnote{display:none}}
+  @media (max-height:720px) and (min-width:641px){.count{font-size:min(16vw,26vh,100cqw / var(--ems,6))}}
+  /* a phone held upright: the title says what the label under it says, so the buttons get the row */
+  @media (max-width:480px){
+    #brand{display:none}
+    .actions{gap:6px}.fsbtn{padding:0 12px}
+    #fs{padding:0 11px}#fs svg{display:block}#fs .sw{display:none}
+    .sheet .stitle{letter-spacing:.08em;white-space:nowrap}
+    .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .stat.pair{grid-column:1/-1}
+    .ucols{gap:8px}.ucols .n{gap:5px}
+    .foot{font-size:11px;gap:6px 14px}.split{gap:.4em;letter-spacing:0}
+  }
+  @media (max-width:350px){.ucols .n{font-size:11px}.fsbtn{padding:0 10px}.seg button{padding:0 11px}}
+  /* a small phone, or one with the address bar out: everything still fits without scrolling */
+  @media (max-width:480px) and (max-height:620px){
+    .tile{padding:8px 12px;gap:.2em}.usage{padding:10px 12px}.ubar{margin:8px 0}.hero{padding-bottom:4px}
+    .foot{margin-top:8px}.splitnote{display:none}
+  }
+  @media (min-width:901px){.stats:has(.pair){grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.4fr)}}
+  @media (min-width:481px) and (max-width:900px){
+    .stats:has(.pair){grid-template-columns:repeat(3,minmax(0,1fr))}
+    .stat.pair{grid-column:span 2}
+  }
+  /* a phone on its side: the number left, everything about it right */
+  @media (max-height:500px) and (orientation:landscape) and (min-width:560px){
+    :root{--pad:12px}
+    body{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);grid-template-rows:auto auto 1fr auto auto;column-gap:22px}
+    .top{grid-column:1/-1;margin-bottom:8px}
+    .hero{grid-area:2/1/4/2;padding:0}
+    .count{font-size:min(16vw,34vh,100cqw / var(--ems,6))}
+    .sub{margin-top:8px}.spark{width:100%;height:24px;margin-top:12px}
+    .foot{grid-area:4/1;margin-top:8px}.splitnote{grid-area:5/1;margin-top:3px}
+    .tiles,.tiles.nobal{grid-area:2/2;margin:0;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .tile{padding:7px 12px;gap:.1em;border-radius:14px}.tile .v{font-size:20px}.tile .s{font-size:11px;line-height:1.25}
+    .usage{grid-area:3/2/6/3;align-self:start;margin-top:8px;padding:9px 12px;border-radius:14px}
+    .ubar{height:8px;margin:8px 0}.ucols{gap:6px;grid-template-columns:1.25fr 1fr 1fr}.ucols .n{font-size:11px;gap:5px}.ucols .m{font-size:16px;margin-top:0}
+    .chartcard canvas{height:150px}
+  }
+
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation:none!important;transition:none!important}
     .working #sub{color:var(--muted);background:none}
@@ -353,7 +409,7 @@
       <button class="fsbtn" id="hist">History</button>
       <button class="fsbtn" id="night" aria-pressed="false" title="For a screen in a dark room. Leaves only a dim number until you touch it or an agent starts."><span class="sw" id="nightText">Night</span></button>
       <button class="fsbtn" id="reset"><span class="sw" id="resetText">Reset</span></button>
-      <button class="fsbtn" id="fs">Fullscreen</button>
+      <button class="fsbtn" id="fs" aria-label="Fullscreen"><span class="sw" id="fsText">Fullscreen</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     </div>
   </div>
 
@@ -484,6 +540,7 @@
   function buildDigits(n){
     const c = $('count');
     c.textContent = ''; digits = [];
+    c.style.setProperty('--ems', (n * .65 + Math.floor((n - 1) / 3) * .3).toFixed(2));
     for (let k = n - 1; k >= 0; k--){
       const el = document.createElement('span');
       el.className = 'dg';
@@ -867,7 +924,7 @@
   function drift(){
     const el = document.querySelector('.countwrap'), box = el.parentElement.getBoundingClientRect();
     const off = (span) => (Math.random() - .5) * span;
-    const x = off(Math.max(0, innerWidth - el.offsetWidth) * .3);
+    const x = innerWidth / 2 - (box.left + el.offsetLeft + el.offsetWidth / 2) + off(Math.max(0, innerWidth - el.offsetWidth) * .3);
     const y = innerHeight / 2 - (box.top + el.offsetTop + el.offsetHeight / 2) + off(innerHeight * .12);
     el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
   }
@@ -1353,7 +1410,8 @@
     const marks = n <= 2 ? [0, n - 1] : [0, Math.floor((n - 1) / 2), n - 1];
     for (const i of marks){
       if (i < 0 || i >= n) continue;
-      g.fillText(tinyLabel(days[i].date), padL + slot * i + slot / 2, padT + plotH + 5);
+      const t = tinyLabel(days[i].date), half = g.measureText(t).width / 2;
+      g.fillText(t, Math.min(padL + slot * i + slot / 2, w - half - 1), padT + plotH + 5);
     }
   }
 
@@ -1454,7 +1512,7 @@
     let rt = null;
     window.addEventListener('resize', ()=>{
       clearTimeout(rt);
-      rt = setTimeout(()=>{ movePill(); if (hist) { drawChart(); renderSpark(); } }, 150);
+      rt = setTimeout(()=>{ if (document.body.classList.contains('asleep')) drift(); movePill(); if (hist) { drawChart(); renderSpark(); } }, 150);
     });
 
     // ---- reset, two taps, so a stray touch cannot wipe the count ----
@@ -1474,11 +1532,24 @@
     });
 
     // ---- fullscreen ----
+    const root = document.documentElement;
+    const goFull = root.requestFullscreen || root.webkitRequestFullscreen;
+    const leaveFull = document.exitFullscreen || document.webkitExitFullscreen;
+    const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+    // opened from a Home Screen there is no browser around it left to hide
+    if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) $('fs').style.display = 'none';
     $('fs').addEventListener('click', ()=>{
-      const el = document.documentElement;
-      if (!document.fullscreenElement){ (el.requestFullscreen||el.webkitRequestFullscreen||function(){}).call(el); }
-      else { (document.exitFullscreen||document.webkitExitFullscreen||function(){}).call(document); }
+      // Safari on an iPhone has no full screen for pages, so say what does work there
+      if (!goFull){ toast('On an iPhone, tap Share, then Add to Home Screen. It opens full screen from there.'); return; }
+      const p = isFull() ? leaveFull.call(document) : goFull.call(root);
+      if (p && p.catch) p.catch(()=>toast('This browser does not allow full screen here.'));
     });
+    function showFull(){
+      const t = isFull() ? 'Exit full' : 'Fullscreen';
+      swapText($('fsText'), t); $('fs').setAttribute('aria-label', t);
+    }
+    document.addEventListener('fullscreenchange', showFull);
+    document.addEventListener('webkitfullscreenchange', showFull);
 
     // ---- wake lock, to keep a dedicated screen awake ----
     async function lock(){
