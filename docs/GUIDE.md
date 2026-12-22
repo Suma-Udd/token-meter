@@ -119,7 +119,7 @@ From top to bottom:
 
 **History** opens a second view with 7 days, 30 days or everything, a bar per day coloured by agent, and a list of every day. Hover over a bar or touch it to see its numbers.
 
-**Night** is for a screen that stays on in a dark room. A minute after the last agent has finished, everything disappears except the number, and that turns dim. When an agent starts again, or you touch the screen, it all comes back. The number moves a little every minute so it cannot burn into the display. Tap Night again to turn it off. Every device remembers its own choice.
+**Night** is for a screen that stays on in a dark room. Tap it and everything disappears except the number, and that turns dim. When an agent starts, or you touch the screen, it all comes back, and it goes dark again after a minute with no work and no touch. If an agent is working when you tap it, a short line says so, and it goes dark a minute after that agent is done. The number moves a little every minute so it cannot burn into the display. While night is on the button is white and says **Night on**. Tap it again to turn it off. Every device remembers its own choice.
 
 **Reset** sets today back to zero. It asks you to tap twice. There is no undo, but earlier days are not touched.
 

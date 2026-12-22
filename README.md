@@ -81,7 +81,7 @@ Under the number sits a 14 day strip and a "vs yesterday by now" chip that compa
 
 ![The history sheet](docs/history.png)
 
-**Night** is for a screen on a stand. When no agent has worked for a minute, everything goes dark except a dim number. It comes back when an agent starts or when you touch it. Each screen remembers its own setting.
+**Night** is for a screen on a stand in a dark room. Tap it and everything goes dark except a dim number. It comes back when an agent starts or when you touch it, and goes dark again after a quiet minute. The button is white while night is on, tap it again to turn it off. Each screen remembers its own setting.
 
 **Phone alerts**, off by default, message you when the balance is running out or an agent suddenly spends far more than usual. See [Phone alerts](#phone-alerts).
 

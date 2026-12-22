@@ -45,7 +45,7 @@
     transition:color .25s,border-color .25s,background .25s,transform .25s var(--spring)}
   .fsbtn > span{display:inline-block}
   .fsbtn:active{transform:scale(.92)}
-  .fsbtn.on{color:var(--fg);border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.10)}
+  #night.on{color:#000;border-color:var(--fg);background:var(--fg)}
   .fsbtn.arm{color:var(--red);border-color:rgba(255,69,58,.5);background:rgba(255,69,58,.12)}
 
   /* ---- hero ---- */
@@ -257,6 +257,15 @@
   body.asleep.lost .sub{opacity:.45}
   body.asleep.lost .trend{display:none}
 
+  /* one short line that answers a tap, then leaves */
+  .toast{position:fixed;left:50%;bottom:calc(clamp(20px,5vmin,48px) + env(safe-area-inset-bottom,0px));z-index:30;
+    width:max-content;max-width:calc(100vw - 32px);padding:11px 18px;border-radius:22px;text-align:center;text-wrap:balance;
+    background:#1c1c1f;border:1px solid var(--hair);color:var(--fg);font-size:14px;line-height:1.35;font-weight:500;
+    opacity:0;visibility:hidden;pointer-events:none;transform:translate(-50%,12px);
+    transition:opacity .35s ease,visibility .35s,transform .45s var(--out)}
+  .toast.show{opacity:1;visibility:visible;transform:translate(-50%,0)}
+  body.asleep .toast{background:none;border-color:transparent;color:rgba(245,245,247,.6)}
+
   /* ============ history sheet ============ */
   .sheet{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;
     /* opaque enough to stay readable where backdrop-filter is unsupported */
@@ -342,7 +351,7 @@
     <div class="brand"><span class="dot" id="dot"></span><span id="brand">Live Tokens</span></div>
     <div class="actions">
       <button class="fsbtn" id="hist">History</button>
-      <button class="fsbtn" id="night" aria-pressed="false" title="Goes dark when no agent has worked for a minute. Touch to wake it.">Night</button>
+      <button class="fsbtn" id="night" aria-pressed="false" title="For a screen in a dark room. Leaves only a dim number until you touch it or an agent starts."><span class="sw" id="nightText">Night</span></button>
       <button class="fsbtn" id="reset"><span class="sw" id="resetText">Reset</span></button>
       <button class="fsbtn" id="fs">Fullscreen</button>
     </div>
@@ -416,6 +425,7 @@
     </div>
   </div>
 
+<div class="toast" id="toast" role="status"></div>
 <script>
 (function(){
   "use strict";
@@ -798,28 +808,50 @@
   }
 
   // ---- night mode, for a screen on a stand ----
-  // While it is on, the page goes dark a minute after the last sign of work and
-  // comes back when an agent starts or somebody touches it.
+  // Turning it on goes dark at once, unless an agent is working. After that the
+  // page goes dark a minute after the last sign of work, and comes back when an
+  // agent starts or somebody touches it.
   const SLEEP_AFTER = 60000;
   let night = false, sleepTimer = null, driftTimer = null;
   try{ night = localStorage.getItem('night') === '1'; }catch(e){}
 
-  function setNight(on, soon){
+  function setNight(on){
     night = on;
     try{ localStorage.setItem('night', on ? '1' : '0'); }catch(e){}
     $('night').classList.toggle('on', on);
     $('night').setAttribute('aria-pressed', String(on));
-    stayAwake(soon);
+    swapText($('nightText'), on ? 'Night on' : 'Night');
+    stayAwake();
   }
 
-  function stayAwake(ms){
+  // A tap always gets an answer: the dark itself, or the reason it has to wait.
+  function tapNight(){
+    setNight(!night);
+    if (!night){ toast('Night is off'); return; }
+    if (!busy.size){ sleep(); toast('Night is on. Tap to wake.'); return; }
+    const a = AGENTS.find((x) => busy.has(x.id));
+    toast((busy.size > 1 ? busy.size + ' agents are' : (a ? a.label : 'An agent') + ' is') +
+      ' working. Night starts a minute after.');
+  }
+
+  let toastTimer = null;
+  function toast(text){
+    $('toast').textContent = text;
+    $('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 4500);
+  }
+  function hideToast(){ clearTimeout(toastTimer); $('toast').classList.remove('show'); }
+
+  function stayAwake(){
     clearTimeout(sleepTimer);
     if (document.body.classList.contains('asleep')){
       document.body.classList.remove('asleep');
       clearInterval(driftTimer);
+      hideToast();
       document.querySelector('.countwrap').style.transform = '';
     }
-    if (night) sleepTimer = setTimeout(sleep, ms || SLEEP_AFTER);
+    if (night) sleepTimer = setTimeout(sleep, SLEEP_AFTER);
   }
 
   function sleep(){
@@ -1388,10 +1420,12 @@
 
     // A touch on a dark screen only wakes it. It must not press what was hidden there.
     document.addEventListener('click', (e)=>{
-      if (document.body.classList.contains('asleep')){ e.stopPropagation(); e.preventDefault(); }
+      const dark = document.body.classList.contains('asleep');
+      if (dark){ e.stopPropagation(); e.preventDefault(); }
       stayAwake();
+      if (dark) toast('Night is still on. Tap the white button to turn it off.');
     }, true);
-    $('night').addEventListener('click', ()=>setNight(!night, 3000));   // soon, so you see what it does
+    $('night').addEventListener('click', tapNight);
     setNight(night);
 
     // the details stay open or closed on this device

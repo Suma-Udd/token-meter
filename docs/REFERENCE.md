@@ -423,7 +423,7 @@ On load it reads `/api/config`, builds one series per agent, then opens the even
 - **Movement.** `paintCount()` draws the big number as one window per digit. `countTo()` counts every other number to its new value in one shared loop. Both loops stop when they arrive, and the only endless animations (the dot and the agent's name) run while `body` has the class `working`. The build up of the page runs once, and that of the history sheet when it is opened or the range changes. With reduced motion on, `still()` skips all of it. Rule for changes: a movement has to say something, such as a changed value or an agent at work.
 - **Cost bar** is split by `cacheHitCost`, `cacheMissCost` and `outputCost`. If all prices are 0, it is split by tokens and its title says so. Open or closed is kept in `localStorage`.
 - **Rates in the cost bar** are the default model's. With several models in use, they do not explain the cost above them exactly.
-- **Night mode** adds the class `asleep` to `body` 60 seconds after the last tick, reconcile, heartbeat with a reply in flight, or touch. The setting is in `localStorage`, so it belongs to one browser. If the meter cannot be reached, the word `reconnecting` stays visible.
+- **Night mode** adds the class `asleep` to `body` as soon as it is turned on with no reply in flight, and otherwise 60 seconds after the last tick, reconcile, heartbeat with a reply in flight, or touch. The setting is in `localStorage`, so it belongs to one browser. If the meter cannot be reached, the word `reconnecting` stays visible.
 - **Wake lock** needs a secure context in browsers: `localhost` or https. It does nothing on a phone that opens `http://<lan address>`.
 
 Editing `ui/index.html` only needs a page reload.
