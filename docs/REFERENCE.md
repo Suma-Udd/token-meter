@@ -5,7 +5,7 @@ Everything needed to install, configure, debug or change Token Meter without rea
 - Doing a fresh install for a user? Follow the checklist in [AGENTS.md](../AGENTS.md) and come back here for detail.
 - Explaining it to a person? Use the [plain guide](GUIDE.md).
 
-Describes version 1.3.0. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
+Describes version 1.4.0. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
 
 1. [Facts to hold on to](#1-facts-to-hold-on-to)
 2. [Files](#2-files)
@@ -416,10 +416,12 @@ curl -N http://127.0.0.1:8125/api/tokens/stream
 On load it reads `/api/config`, builds one series per agent, then opens the event stream. It also fetches `/api/tokens` every 30 seconds and the history every 5 minutes. A hidden tab does neither, and catches up when it is shown again.
 
 - **Big number** = saved total for today + the current estimate. It glides to each new value in 0.4 to 3 seconds: 0.4 plus one second per 25,000 tokens of change.
-- **Glow.** Only when `delta` is at least 500 tokens **and** at least 0.5% of today's total. A long reply that was not streamed can glow green too, since its `delta` is its whole output.
+- **Halo on the number after a correction.** Only when `delta` is at least 500 tokens **and** at least 0.5% of today's total. A long reply that was not streamed can get a green one too, since its `delta` is its whole output.
 - **"vs yesterday by now"** uses `yesterdaySoFar`. Without it, it compares with the whole day and says "vs all of yesterday". It shows a percentage, or a multiplier from 10 times upward.
 - **Small bars** are compressed (power 0.55). The history chart is linear.
-- **Rate lines on the cache cards** show the default model's price. With several models in use, they do not explain the cost above them exactly.
+- **Glow behind the number.** `busy` holds one entry per agent with a reply in flight, filled by `tick`, `hello` and `heartbeat` and removed by that agent's `reconcile`. Speed is output tokens per second over about 1.5 seconds, from the steps in `estTokens`. An agent that is working but sends no text glows at 35%. `FULL_SPEED` (120 tokens per second) gives the full glow. The colour is the agent's `color`. The animation loop stops once everything has faded out, and with reduced motion on, nothing moves.
+- **Cost bar** is split by `cacheHitCost`, `cacheMissCost` and `outputCost`. If all prices are 0, it is split by tokens and its title says so. Open or closed is kept in `localStorage`.
+- **Rates in the cost bar** are the default model's. With several models in use, they do not explain the cost above them exactly.
 - **Night mode** adds the class `asleep` to `body` 60 seconds after the last tick, reconcile, heartbeat with a reply in flight, or touch. The setting is in `localStorage`, so it belongs to one browser. If the meter cannot be reached, the word `reconnecting` stays visible.
 - **Wake lock** needs a secure context in browsers: `localhost` or https. It does nothing on a phone that opens `http://<lan address>`.
 
@@ -492,7 +494,7 @@ There is no login on any port. Access is controlled by which address each port l
 | Limit | Consequence |
 | --- | --- |
 | A reply the client stopped is not counted. | The provider reports usage only at the end. It may still bill the part that was done, so the total is slightly too low. |
-| `inFlight` holds one request. | With several streams at once, the live number follows whichever sent text last, and `inFlight` can be `null` while another still runs. Final totals are correct. |
+| `inFlight` holds one request. | With several agents streaming at once, `inFlight` names the newest, and can be `null` while another still runs. The screen keeps its own list from the events, so its live number adds up every agent. Two replies on the **same** port still share one estimate. Final totals are correct. |
 | Streams without a usage chunk are not counted. | The total is too low for providers that ignore `include_usage`. |
 | Only `/chat/completions` is counted. | No Anthropic Messages API and no OpenAI Responses API. |
 | Holidays are not modelled. | DeepSeek treats Chinese public holidays as off peak, so cost is slightly too high on those days. |
@@ -521,6 +523,7 @@ Where to go for common changes:
 | Add an alert rule | `normalizeAlerts()`, then a check that calls `raise()` |
 | Add something to the day files | `blankTotals()`, `loadToday()`, `dayRow()`. Give a missing value a default. |
 | Add an event | `broadcast()` in the server, `connect()` in the screen |
+| Change how the glow reacts | `FULL_SPEED`, `SPEED_WINDOW` and `glowFrame()` in the screen |
 | Change how the number moves | `ROLL_MIN`, `ROLL_MAX` and `ROLL_PER` in the screen |
 
 After editing `meter.js`, restart the process. There is no hot reload.

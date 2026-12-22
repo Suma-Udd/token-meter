@@ -9,7 +9,7 @@
   :root{
     --bg:#0a0a0c;
     --fg:#f5f5f7;
-    --muted:#8a8a93;
+    --muted:#a6a6b0;
     --hair:rgba(255,255,255,.08);
     --tile:rgba(255,255,255,.035);
     --accent:#0a84ff;
@@ -20,7 +20,7 @@
   html,body{height:100%}
   body{
     background:
-      radial-gradient(120% 90% at 50% -10%, rgba(10,132,255,.10), transparent 60%),
+      radial-gradient(120% 90% at 50% -10%, rgba(10,132,255,.05), transparent 60%),
       var(--bg);
     color:var(--fg);
     font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,system-ui,sans-serif;
@@ -31,6 +31,13 @@
     padding:clamp(14px,3.5vmin,40px);
     user-select:none;
   }
+
+  /* ---- the glow: two soft discs per agent, behind the number ---- */
+  /* Only opacity and transform change while it runs, so it stays cheap on an old tablet. */
+  .glow{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+  .glow i{position:absolute;left:50%;top:var(--aim,38%);width:130vmax;height:130vmax;margin:-65vmax 0 0 -65vmax;
+    border-radius:50%;opacity:0;visibility:hidden;will-change:transform,opacity;transition:top .4s cubic-bezier(.32,.72,0,1)}
+  .glow i + i{width:80vmax;height:80vmax;margin:-40vmax 0 0 -40vmax}
 
   /* ---- top bar ---- */
   .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}
@@ -80,8 +87,8 @@
     transition:opacity .32s cubic-bezier(0.32,0.72,0,1),transform .32s cubic-bezier(0.32,0.72,0,1),
                color .28s ease,border-color .28s ease,background-color .28s ease}
   .trend.show{opacity:1;transform:none}
-  .trend.up{color:var(--green);border-color:rgba(48,209,88,.28);background:rgba(48,209,88,.10)}
-  .trend.down{color:var(--accent);border-color:rgba(10,132,255,.28);background:rgba(10,132,255,.10)}
+  .trend.up{color:var(--green);border-color:rgba(48,209,88,.28);background:linear-gradient(rgba(48,209,88,.10),rgba(48,209,88,.10)),rgba(10,10,14,.5)}
+  .trend.down{color:#64b5ff;border-color:rgba(100,181,255,.32);background:linear-gradient(rgba(10,132,255,.10),rgba(10,132,255,.10)),rgba(10,10,14,.5)}
   .trend.flat{color:var(--muted)}
   /* one glyph serves both directions: it rotates, so the arrow turns instead of popping */
   .trend .ar{display:inline-block;font-style:normal;font-size:.9em;line-height:1;
@@ -115,7 +122,7 @@
   /* ---- tiles ---- */
   .tiles{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(8px,1.6vmin,16px);margin-top:auto}
   .tiles.nobal{grid-template-columns:repeat(3,1fr)}
-  .tile{background:var(--tile);border:1px solid var(--hair);border-radius:16px;
+  .tile{background:linear-gradient(var(--tile),var(--tile)),rgba(10,10,14,.4);border:1px solid var(--hair);border-radius:16px;
     padding:clamp(10px,2vmin,20px) clamp(12px,2.2vmin,22px);display:flex;flex-direction:column;gap:.35em}
   .tile.hide{display:none}
   .tile .k{font-size:clamp(9px,1.3vmin,12px);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600}
@@ -128,53 +135,57 @@
     gap:clamp(12px,4vmin,40px);
     margin-top:clamp(10px,2vmin,18px);font-size:clamp(11px,1.7vmin,16px);color:var(--muted);font-weight:600}
   .split{display:flex;align-items:center;gap:.55em;letter-spacing:.03em}
-  .split .pip{width:10px;height:10px;border-radius:3px}
+  .split .pip{width:10px;height:10px;border-radius:3px;transition:box-shadow .4s ease}
+  .split.on .pip{box-shadow:0 0 0 4px var(--ring)}
+  .split.on .nm{color:var(--fg)}
   .split b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:700}
   .split .nm{color:var(--muted)}
   .splitnote{text-align:center;flex:0 0 auto;margin-top:6px;font-size:10px;
     color:var(--muted);letter-spacing:.03em}
   @media (max-width:420px){.foot{gap:16px;font-size:11px}.split{gap:.4em}}
 
-  /* ---- where today's input and output went, and what each part cost ---- */
+  /* ---- where today's money went: one bar, tap it for the details ---- */
   body{overflow-y:auto;overflow-x:hidden}
-  .hero{min-height:180px}
-  .usage{flex:0 0 auto;margin-top:clamp(10px,1.8vmin,18px)}
-  .usagehead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
-    color:var(--muted);font-size:11px;margin-bottom:8px;line-height:1.4}
-  .usagehead b{font-weight:600;letter-spacing:.09em;text-transform:uppercase}
-  .usagehead span{text-align:right}
-  .usagegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1.6vmin,16px)}
-  .usagecard{min-width:0;background:var(--tile);border:1px solid var(--hair);border-radius:16px;
-    padding:clamp(10px,1.8vmin,18px) clamp(12px,2vmin,20px);font-variant-numeric:tabular-nums}
-  .usagelabel{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);font-weight:600}
-  .usagelabel i{width:6px;height:6px;border-radius:50%;background:rgba(245,245,247,.4);flex:none}
-  .hit .usagelabel i{background:var(--accent)}
-  .usagevalue{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin:8px 0 6px}
-  .usagevalue b{font-size:clamp(19px,3.1vmin,30px);letter-spacing:-.02em;font-weight:700;white-space:nowrap}
-  .usagevalue span{color:var(--muted);font-size:12px;white-space:nowrap}
-  .usagecost{font-size:12px;color:var(--fg);white-space:nowrap}
-  .usagecost small{font-size:10px;color:var(--muted);margin-left:4px}
-  .usagerate{font-size:10px;color:var(--muted);margin-top:5px;line-height:1.4}
-  .usagenote{font-size:10px;color:var(--muted);margin-top:7px;line-height:1.4}
-  .usagenote:empty{display:none}
+  .hero{min-height:max-content;padding-bottom:clamp(8px,1.6vmin,16px)}
+  .usage{flex:0 0 auto;appearance:none;display:block;width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer;
+    margin-top:clamp(8px,1.6vmin,16px);border:1px solid var(--hair);border-radius:16px;
+    background:linear-gradient(var(--tile),var(--tile)),rgba(10,10,14,.4);
+    padding:clamp(12px,2vmin,20px) clamp(12px,2.2vmin,22px);font-variant-numeric:tabular-nums}
+  .usage:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .uhead{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;font-weight:600}
+  .uhead svg{width:18px;height:18px;margin-left:auto;flex:none;transition:transform .35s cubic-bezier(.32,.72,0,1)}
+  .usage[aria-expanded=true] .uhead svg{transform:rotate(180deg)}
+  /* greys on purpose: the colours on this screen belong to the agents */
+  .ubar{display:flex;gap:3px;height:12px;margin:12px 0;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.08)}
+  .ubar i{flex:0 1 0;min-width:3px;border-radius:2px;transition:flex-grow .6s cubic-bezier(.2,.8,.2,1)}
+  .ubar i.none{display:none}
+  .c-hit{background:#5d5d68}.c-miss{background:#f5f5f7}.c-out{background:#a2a2ae}
+  .ucols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .ucols .n{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+  .ucols .n i{width:8px;height:8px;border-radius:2px;flex:none}
+  .ucols .m{display:block;font-size:clamp(17px,2.6vmin,24px);font-weight:700;margin-top:3px}
+  .umore{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;
+    transition:grid-template-rows .4s cubic-bezier(.32,.72,0,1),opacity .3s ease,visibility .4s}
+  .usage[aria-expanded=true] .umore{grid-template-rows:1fr;opacity:1;visibility:visible}
+  .umore>span{overflow:hidden;min-height:0;font-size:12px;line-height:1.6;color:var(--muted)}
+  .umore .ucols{padding-top:8px}
+  .umore b,.umore .ucols span span{display:block}
+  .umore b{color:var(--fg);font-weight:600}
+  .unote{display:block;font-size:12px;color:var(--muted);margin-top:8px;line-height:1.4}
+  .unote:empty{display:none}
   @media (max-width:640px){
     .top{flex-wrap:wrap}.brand{font-size:10px;letter-spacing:.13em}
     .actions{gap:5px}.fsbtn{font-size:10px;padding:6px 10px}
-    .usagegrid{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .usagecard.output{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr;column-gap:12px;align-items:center}
-    .output .usagevalue{justify-content:flex-end;margin:0;grid-row:1;grid-column:2}
-    .output .usagecost{grid-column:1}.output .usagerate{grid-column:2;text-align:right}
-    .usagehead{font-size:10px}.usagevalue span{font-size:11px}
   }
   /* a short landscape screen, such as a phone on its side */
   @media (max-height:500px) and (min-width:641px){
-    body{padding:14px}.hero{min-height:100px}.count{font-size:min(12vw,20vh)}
+    body{padding:14px}.hero{padding-bottom:6px}.count{font-size:min(12vw,20vh)}
     .sub{margin-top:6px}.spark{display:none}.label{font-size:9px}
     .tile{padding:8px 12px}.tile .v{font-size:20px}.tile .k{font-size:9px}
     .tile{gap:.15em;padding:6px 12px}.tile .s{font-size:9px;line-height:1.2}
-    .usage{margin-top:8px}.usagehead{margin-bottom:5px;font-size:10px}
-    .usagecard{padding:8px 12px;border-radius:12px}.usagevalue{margin:4px 0}.usagevalue b{font-size:19px}
-    .usagerate{margin-top:3px;font-size:9px}.foot{margin-top:8px}.splitnote{margin-top:4px;font-size:9px}
+    .usage{margin-top:8px;padding:8px 12px;border-radius:12px}.uhead{font-size:11px}.ubar{height:8px;margin:6px 0}
+    .ucols .n{font-size:11px}.ucols .m{font-size:16px;margin-top:0}
+    .foot{margin-top:8px}.splitnote{margin-top:4px;font-size:9px}
   }
 
   @media (max-width:640px){ .tiles,.tiles.nobal{grid-template-columns:repeat(2,1fr)} }
@@ -191,6 +202,7 @@
   body.asleep{background:#000;overflow:hidden;cursor:none}
   body.asleep :is(.top,.label,.spark,.tiles,.usage,.foot,.splitnote,.delta),
   body.asleep:not(.lost) .sub{opacity:0;visibility:hidden}
+  body.asleep .glow{display:none}
   body.asleep .count{color:rgba(245,245,247,.3);text-shadow:none;transition:color 1.2s ease}
   body.asleep.lost .sub{opacity:.45}
   body.asleep.lost .trend{display:none}
@@ -264,6 +276,8 @@
 </style>
 </head>
 <body>
+  <div class="glow" id="glow" aria-hidden="true"></div>
+
   <div class="top">
     <div class="brand"><span class="dot" id="dot"></span><span id="brand">Live Tokens</span></div>
     <div class="actions">
@@ -291,30 +305,25 @@
     <div class="tile" id="baltile"><span class="k">Balance</span><span class="v" id="bal">-</span><span class="s" id="left"></span></div>
   </div>
 
-  <section class="usage" aria-label="Cache usage today">
-    <div class="usagehead"><b>Cache today</b><span id="cacheScope">Waiting for usage</span></div>
-    <div class="usagegrid">
-      <div class="usagecard hit">
-        <div class="usagelabel"><i></i>Cache hit</div>
-        <div class="usagevalue"><b id="hitTokens">…</b><span id="hitPct">…</span></div>
-        <div class="usagecost"><span id="hitCost">…</span><small>spent</small></div>
-        <div class="usagerate" id="hitRate">Rate loading</div>
-      </div>
-      <div class="usagecard miss">
-        <div class="usagelabel"><i></i>Cache miss</div>
-        <div class="usagevalue"><b id="missTokens">…</b><span id="missPct">…</span></div>
-        <div class="usagecost"><span id="missCost">…</span><small>spent</small></div>
-        <div class="usagerate" id="missRate">Rate loading</div>
-      </div>
-      <div class="usagecard output">
-        <div class="usagelabel"><i></i>Output</div>
-        <div class="usagevalue"><b id="outTokens">…</b><span>tokens</span></div>
-        <div class="usagecost"><span id="outCost">…</span><small>spent</small></div>
-        <div class="usagerate" id="outRate">Rate loading</div>
-      </div>
-    </div>
-    <div class="usagenote" id="cacheNote"></div>
-  </section>
+  <button class="usage" id="usage" aria-expanded="false" aria-controls="umore">
+    <span class="uhead"><span id="useTitle">Where today's money went</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+    <span class="ubar" aria-hidden="true"><i class="c-hit none" id="hitBar"></i><i class="c-miss none" id="missBar"></i><i class="c-out none" id="outBar"></i></span>
+    <span class="ucols">
+      <span><span class="n"><i class="c-hit"></i>Cached input</span><span class="m" id="hitCost">…</span></span>
+      <span><span class="n"><i class="c-miss"></i>New input</span><span class="m" id="missCost">…</span></span>
+      <span><span class="n"><i class="c-out"></i>Output</span><span class="m" id="outCost">…</span></span>
+    </span>
+    <span class="umore" id="umore"><span>
+      <span class="ucols">
+        <span><b id="hitTokens">…</b><span id="hitPct"></span><span id="hitRate"></span></span>
+        <span><b id="missTokens">…</b><span id="missPct"></span><span id="missRate"></span></span>
+        <span><b id="outTokens">…</b><span id="outRate"></span></span>
+      </span>
+      <span class="unote" id="rateNote"></span>
+    </span></span>
+    <span class="unote" id="cacheNote"></span>
+  </button>
 
   <div class="foot" id="foot"></div>
   <div class="splitnote">Tokens by agent, today</div>
@@ -461,7 +470,7 @@
 
   document.addEventListener('visibilitychange', ()=>{
     if (document.hidden){ snapToTarget(); snapTrend(); }   // correct on return, without animating in the dark
-    else startTween();                                      // back in view: roll anything still pending
+    else { startTween(); if (busy.size) glowStart(); }      // back in view: roll anything still pending
   });
 
   // ---- where today's input and output went ----
@@ -473,26 +482,32 @@
     const b = t.breakdown;
     const valid = b && BKEYS.every(k => Number.isFinite(b[k]) && b[k] >= 0);
     const known = valid && (b.requests > 0 || !t.requests);
-    ['hit','miss','out'].forEach((id,i)=>{
-      const k = ['cacheHit','cacheMiss','output'][i];
-      $(id+'Tokens').textContent = known ? short(b[k]) : '…';
+    const keys = {hit:'cacheHit', miss:'cacheMiss', out:'output'};
+    // The bar is split by cost. By tokens it would be one solid colour, since
+    // cached input is nearly all of them. Without prices, tokens are all there is.
+    const sum = known ? b.cacheHitCost + b.cacheMissCost + b.outputCost : 0;
+    const free = known && !sum && b.tokens > 0;
+    $('useTitle').textContent = free ? 'Where today\'s tokens went' : 'Where today\'s money went';
+    for (const id in keys){
+      const k = keys[id], part = !known ? 0 : free ? b[k] : b[k+'Cost'];
+      $(id+'Bar').classList.toggle('none', !part);
+      $(id+'Bar').style.flexGrow = part ? part / (free ? b.cacheHit + b.cacheMiss + b.output : sum) : 0;
+      $(id+'Cost').textContent = !known ? '…' : free ? short(b[k]) : money(b[k+'Cost']);
+      $(id+'Cost').title = known ? preciseMoney(b[k+'Cost']) : '';
+      $(id+'Tokens').textContent = known ? short(b[k]) + ' tokens' : '…';
       $(id+'Tokens').title = known ? fmt(b[k]) + ' tokens' : 'Category totals unavailable';
-      $(id+'Cost').textContent = known ? preciseMoney(b[k+'Cost']) : '…';
-    });
+    }
     const input = known ? b.cacheHit + b.cacheMiss : 0;
     const hitPct = input ? Math.round(b.cacheHit / input * 1000) / 10 : null;
-    $('hitPct').textContent  = hitPct === null ? 'No input' : hitPct.toFixed(1) + '%';
-    $('missPct').textContent = hitPct === null ? 'No input' : (100 - hitPct).toFixed(1) + '%';
-    if (!known) $('hitPct').textContent = $('missPct').textContent = 'Unavailable';
+    $('hitPct').textContent  = hitPct === null ? '' : hitPct.toFixed(1) + '% of input';
+    $('missPct').textContent = hitPct === null ? '' : (100 - hitPct).toFixed(1) + '% of input';
     // A day file from before the breakdown existed carries totals the breakdown
     // cannot account for. Say so instead of presenting a partial split as the day.
     const complete = known && b.requests === (t.requests || 0) && b.tokens === (t.tokens || 0);
-    $('cacheScope').textContent = !known ? 'Breakdown unavailable' : !input ? 'No input tokens yet' :
-      (complete ? 'Share of input tokens' : 'Share of tracked input');
-    $('cacheNote').textContent = !known ? 'Older usage has no saved cache breakdown.' : !complete ?
+    $('cacheNote').textContent = !known ? 'Older usage has no saved cost split.' : !complete ?
       fmt(b.requests) + ' of ' + fmt(t.requests) + ' requests tracked. Earlier usage is excluded.' : '';
     $('cost').title = complete
-      ? 'Cache hits + cache misses + output: ' + preciseMoney(b.cacheHitCost + b.cacheMissCost + b.outputCost)
+      ? 'Cached input + new input + output: ' + preciseMoney(sum)
       : 'Full day cost, including usage without a category breakdown';
   }
 
@@ -502,9 +517,9 @@
     const tag = [p.name, band].filter(Boolean).join(' ');
     ['hit','miss','out'].forEach(id=>{
       const rate = p[id];
-      if (Number.isFinite(rate)) $(id+'Rate').textContent = 'Now $' + (rate*1e6).toFixed(id === 'hit' ? 3 : 2) +
-        ' / 1M' + (tag ? ', ' + tag : '');
+      if (Number.isFinite(rate)) $(id+'Rate').textContent = '$' + (rate*1e6).toFixed(id === 'hit' ? 3 : 2) + ' per 1M';
     });
+    $('rateNote').textContent = tag ? 'Prices right now: ' + tag : '';
   }
 
   function buildChrome(){
@@ -512,7 +527,7 @@
     $('brand').textContent = cfgTitle;
 
     $('foot').innerHTML = AGENTS.map((a) =>
-      '<span class="split" id="sp-' + esc(a.id) + '"><span class="pip" style="background:' + esc(a.color) + '"></span>' +
+      '<span class="split" id="sp-' + esc(a.id) + '" style="--ring:' + rgba(a.color, .3) + '"><span class="pip" style="background:' + esc(a.color) + '"></span>' +
       '<span class="nm">' + esc(a.short) + '</span><b id="ag-' + esc(a.id) + '">0</b></span>'
     ).join('');
 
@@ -591,9 +606,140 @@
     setTimeout(()=>{ c.classList.remove('up','down'); d.classList.remove('show'); }, 1100);
   }
 
+  // ---- who is working, and how fast ----
+  // One entry per agent with a reply in flight. `speed` is output tokens per
+  // second, smoothed: every tick adds to it and it drains between ticks.
+  const busy = new Map();
+  const SPEED_WINDOW = 1.5;     // s: how far back the speed looks
+  const FULL_SPEED   = 120;     // tokens per second that give the full glow
+  const JUMP         = 400;     // a bigger step is another reply of the same agent, not speed
+  const QUIET        = 45000;   // ms: no text for this long and no heartbeat names it, so it is gone
+
+  const speedNow = (a, now) => a.speed * Math.exp(-(now - a.at) / 1000 / SPEED_WINDOW);
+
+  function working(id, est){
+    if (!id) return;
+    const now = performance.now();
+    const a = busy.get(id) || { est: 0, speed: 0, at: now };
+    a.speed = speedNow(a, now);
+    if (typeof est === 'number'){
+      const step = est - a.est;
+      if (step > 0 && step < JUMP) a.speed += step / SPEED_WINDOW;
+      a.est = est;
+    }
+    a.at = now;
+    busy.set(id, a);
+    showWork();
+  }
+  function finished(id){ if (id === undefined) busy.clear(); else busy.delete(id); showWork(); }
+
+  // The server remembers one reply in flight, the newest. When it names none,
+  // another agent can still be sending, so only drop those that have gone quiet.
+  function dropQuiet(ms){
+    const now = performance.now(), before = busy.size;
+    for (const [id, a] of busy) if (now - a.at > ms) busy.delete(id);
+    if (busy.size === before) return;
+    showWork();
+    if (!busy.size) $('sub').textContent = 'idle';
+  }
+
+  function showWork(){
+    inFlight = 0;
+    for (const a of busy.values()) inFlight += a.est;
+    for (const a of AGENTS){
+      const el = $('sp-' + a.id);
+      if (el) el.classList.toggle('on', busy.has(a.id));
+    }
+    setLive(busy.size > 0);
+    if (busy.size) glowStart();         // it stops by itself once it has faded out
+  }
+
+  function workText(){
+    if (busy.size > 1) return busy.size + ' agents streaming';
+    const a = AGENTS.find((x) => busy.has(x.id));
+    return a ? a.label + ' streaming' : 'streaming';
+  }
+
+  // ---- the glow ----
+  // Each agent lights the space behind the number in its own colour. It gets
+  // brighter and breathes faster the faster the text arrives. Several agents at
+  // once move apart so every colour stays visible.
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const FRAME = 33;             // ms: the movement is slow, 30 frames a second is plenty
+  let lights = [], glowRaf = null, glowLast = 0;
+
+  // a deeper, more saturated version of a colour for the outer part of a light
+  function deep(hex, a){
+    const m = rgba(hex, a).match(/[\d.]+/g).map(Number);
+    const c = m.slice(0, 3).map((v) => Math.round(255 * Math.pow(v / 255, 1.5)));
+    return 'rgba(' + c.join(',') + ',' + a + ')';
+  }
+
+  function buildGlow(){
+    lights = AGENTS.map((a, i) => {
+      const outer = document.createElement('i'), inner = document.createElement('i');
+      outer.style.background = 'radial-gradient(closest-side,' + deep(a.color, .48) + ',' + deep(a.color, .31) + ' 25%,' +
+        deep(a.color, .15) + ' 50%,' + deep(a.color, .05) + ' 75%,transparent)';
+      inner.style.background = 'radial-gradient(closest-side,' + rgba(a.color, .42) + ',' + rgba(a.color, .22) + ' 35%,' +
+        rgba(a.color, .07) + ' 68%,transparent)';
+      const pair = document.createElement('div');
+      pair.append(outer, inner);
+      $('glow').append(pair);
+      return { id: a.id, els: [outer, inner], level: 0, x: 0, phase: i * 2 };
+    });
+    new ResizeObserver(aimGlow).observe(document.querySelector('.hero'));
+    window.addEventListener('resize', aimGlow);
+    aimGlow();
+  }
+
+  // keep the light behind the number, wherever the layout puts it
+  function aimGlow(){
+    if (document.body.classList.contains('asleep')) return;
+    const r = $('count').getBoundingClientRect();
+    $('glow').style.setProperty('--aim', Math.round(r.top + window.scrollY + r.height / 2) + 'px');
+  }
+
+  function glowStart(){
+    if (glowRaf != null || document.hidden) return;
+    glowLast = performance.now();
+    glowRaf = requestAnimationFrame(glowFrame);
+  }
+
+  function glowFrame(now){
+    if (now - glowLast < FRAME - 4){ glowRaf = requestAnimationFrame(glowFrame); return; }
+    const dt = Math.min(.1, (now - glowLast) / 1000), still = calm.matches;
+    glowLast = now;
+    const ease = (from, to, time) => still ? to : from + (to - from) * (1 - Math.exp(-dt / time));
+    const tall = innerHeight > innerWidth;
+    const on = lights.filter((l) => busy.has(l.id));
+    let lit = false;
+    for (const l of lights){
+      const a = busy.get(l.id), pace = a ? Math.min(1, speedNow(a, now) / FULL_SPEED) : 0;
+      const side = a && on.length > 1 ? on.indexOf(l) / (on.length - 1) * 2 - 1 : a ? 0 : l.x;
+      if (l.level < .02) l.x = side;            // a light that was off starts where it belongs
+      l.x = ease(l.x, side, .9);
+      // it fades slowly, so the short gap between two replies of one task does not flicker
+      l.level = ease(l.level, a ? .35 + .65 * pace : 0, a ? .7 : 2);
+      l.pace = ease(l.pace || 0, pace, .8);
+      l.phase += dt * (.8 + 2.6 * l.pace);
+      const show = l.level > .01;
+      lit = lit || show || !!a;
+      l.els.forEach((el, k) => {
+        el.style.visibility = show ? 'visible' : 'hidden';
+        if (!show) return;
+        const p = still ? 0 : l.phase, wave = Math.sin(p * (k ? 1.3 : 1) + k), L = l.level;
+        const x = l.x * 27 + (k ? 5 : 2) * Math.sin(p * .43 + k * 2) * L;
+        const y = l.x * (tall ? 17 : 3) + (k ? 4 : 2) * Math.cos(p * .37 + k) * L;
+        el.style.opacity = (L * (.86 + .14 * wave)).toFixed(3);
+        el.style.transform = 'translate(' + x.toFixed(2) + 'vw,' + y.toFixed(2) + 'vh) scale(' + (.72 + .34 * L + .05 * wave * L).toFixed(4) + ')';
+      });
+    }
+    glowRaf = lit && !document.hidden ? requestAnimationFrame(glowFrame) : null;
+  }
+
   function setLive(on){
     $('dot').classList.toggle('live', !!on);
-    if (on){ $('sub').textContent = 'streaming'; stayAwake(); }
+    if (on){ $('sub').textContent = workText(); stayAwake(); }
   }
 
   // ---- night mode, for a screen on a stand ----
@@ -646,29 +792,29 @@
       document.body.classList.remove('lost');
       const s = JSON.parse(e.data);
       applyTotals(s);
-      inFlight = (s.inFlight && s.inFlight.estTokens) || 0;
-      setLive(!!s.inFlight); setTarget();
-      $('sub').textContent = s.inFlight ? 'streaming' : 'idle';
+      finished();
+      if (s.inFlight) working(s.inFlight.agent, s.inFlight.estTokens || 0);
+      else $('sub').textContent = 'idle';
+      setTarget();
     });
     es.addEventListener('tick', (e)=>{
       const t = JSON.parse(e.data);
-      inFlight = t.estTokens || 0;
-      setLive(true); setTarget();
+      working(t.agent, t.estTokens || 0);
+      setTarget();
     });
     es.addEventListener('reconcile', (e)=>{
       const r = JSON.parse(e.data);
       applyTotals(r);
-      inFlight = 0; setTarget();
-      setLive(false); stayAwake();
-      $('sub').textContent = 'idle';
+      finished(r.agent); setTarget();
+      stayAwake();
+      if (!busy.size) $('sub').textContent = 'idle';
       flash(r.sign, r.delta);
       scheduleHistory();
     });
     es.addEventListener('reset', (e)=>{
       const s = JSON.parse(e.data);
       applyTotals(s);                 // the totals are now zero
-      inFlight = 0; setTarget();      // the tween eases the hero down smoothly
-      setLive(false);
+      finished(); setTarget();        // the tween eases the hero down smoothly
       $('count').classList.remove('up','down');
       $('delta').classList.remove('show','up','down');
       $('sub').textContent = 'reset';
@@ -680,8 +826,7 @@
       const s = JSON.parse(e.data);
       todayDate = s.todayDate || todayDate;
       applyTotals(s);
-      inFlight = 0; setTarget();
-      setLive(false);
+      finished(); setTarget();
       $('sub').textContent = 'new day';
       setTimeout(()=>{ if ($('sub').textContent === 'new day') $('sub').textContent = 'idle'; }, 2400);
       loadHistory();
@@ -689,10 +834,12 @@
     es.addEventListener('heartbeat', (e)=>{
       const h = JSON.parse(e.data);
       if (typeof h.tokensPerMin === 'number') $('rate').textContent = fmt(h.tokensPerMin);
-      if (h.inFlight) stayAwake();           // a model can think for minutes without sending text
-      if (!h.inFlight){ inFlight = 0; setLive(false); setTarget(); }
+      // a model can think for minutes without sending text, so that counts as work
+      if (h.inFlight){ stayAwake(); working(h.inFlight.agent); }
+      dropQuiet(h.inFlight ? QUIET : 3000);
+      setTarget();
     });
-    es.onerror = ()=>{ $('sub').textContent = 'reconnecting'; $('dot').classList.remove('live'); document.body.classList.add('lost'); };
+    es.onerror = ()=>{ finished(); setTarget(); $('sub').textContent = 'reconnecting'; $('dot').classList.remove('live'); document.body.classList.add('lost'); };
   }
 
   // ---- periodic full sync, for the balance and for drift correction ----
@@ -702,7 +849,8 @@
       const r = await fetch('/api/tokens', {cache:'no-store'});
       const s = await r.json();
       applyTotals(s);
-      if (!s.inFlight){ inFlight = 0; setTarget(); }
+      if (!s.inFlight) dropQuiet(3000);
+      setTarget();
     }catch(e){}
   }
 
@@ -1141,6 +1289,14 @@
     $('night').addEventListener('click', ()=>setNight(!night, 3000));   // soon, so you see what it does
     setNight(night);
 
+    // the details stay open or closed on this device
+    function setDetails(open){
+      $('usage').setAttribute('aria-expanded', String(open));
+      try{ localStorage.setItem('details', open ? '1' : '0'); }catch(e){}
+    }
+    $('usage').addEventListener('click', ()=>setDetails($('usage').getAttribute('aria-expanded') !== 'true'));
+    try{ if (localStorage.getItem('details') === '1') setDetails(true); }catch(e){}
+
     $('hist').addEventListener('click', openSheet);
     $('spark').addEventListener('click', openSheet);
     $('close').addEventListener('click', closeSheet);
@@ -1208,6 +1364,7 @@
     }
     buildChrome();
     wireUp();
+    buildGlow();
     connect();
     sync();
     setInterval(sync, 30000);

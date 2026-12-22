@@ -73,7 +73,9 @@ If your client insists on appending `/v1` itself, that is fine. Both `http://127
 
 Under the number sits a 14 day strip and a "vs yesterday by now" chip that compares today with what yesterday had reached at the same time of day. Four tiles carry cost today with the month so far and where it is heading, request count, tokens per minute, and your account balance with roughly how many days it will last, if your provider exposes one.
 
-**The cache cards** split today's usage three ways: cache hits, cache misses and output. Each card shows the tokens, its share of your input, what it cost, and the rate in force right now. This is usually the most useful part of the screen, because it shows that a huge token count can be mostly cheap cached input.
+**The glow** behind the number shows who is working. It takes the colour of the agent that is streaming, and gets brighter and faster with the speed of the text. When several agents stream at once, their colours sit side by side. When nothing runs, it is dark.
+
+**The cost bar** shows where today's money went: cached input, new input and output. Tap it for the tokens, the share of your input and the rate in force right now. It is split by cost and not by tokens, because a huge token count is often nearly all cheap cached input.
 
 **The history sheet**, opened by tapping History or the strip, has 7 day, 30 day and all time views, five summary cards, a stacked bar chart with a tooltip on every day, and a per day list going back to the day you started.
 
@@ -305,7 +307,7 @@ It will read your existing agent config, work out which base URL to change, writ
 
 **The cost looks wrong.** The `pricing` block is plain multiplication. Check the prices are per one million tokens, that the model you run is matched by the right `models` key (the meter log prints `rate=<key>/<band>` on every request), and that `peak` is only set if your provider really has peak hours.
 
-**The cache cards say "Share of tracked input".** Part of today was counted by an older version that did not record the split. The note under the cards says how many requests are covered. It fixes itself from tomorrow.
+**The cost bar says "requests tracked".** Part of today was counted by an older version that did not record the split. The note says how many requests the bar covers. It fixes itself from tomorrow.
 
 **The cache hit share is 0%.** Your provider does not report cached tokens, or there were none. Nothing to fix in the meter.
 
@@ -333,7 +335,7 @@ git pull
 node meter.js
 ```
 
-Your config keeps working, including the old flat pricing block. Your history keeps working too: day files from 1.0 have no cache split, so for those days, and for the part of today counted before the upgrade, the cache cards say how much they cover. Prices are applied to new requests only. Old days keep the cost they were recorded with.
+Your config keeps working, including the old flat pricing block. Your history keeps working too: day files from 1.0 have no cache split, so for those days, and for the part of today counted before the upgrade, the cost bar says how much it covers. Prices are applied to new requests only. Old days keep the cost they were recorded with.
 
 If you were on DeepSeek, the old example prices are out of date. Copy the `pricing` block from `meter.config.example.json` into your config to get the current table with peak hours.
 

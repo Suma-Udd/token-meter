@@ -107,14 +107,15 @@ Some more things worth knowing:
 From top to bottom:
 
 - **The dot in the corner** pulses while a reply is streaming.
+- **The glow behind the number** is the colour of the agent that is streaming. It is brighter and moves faster when the text comes in faster. Two agents at once give two colours side by side. A dark background means nothing is running. If your device is set to reduce motion, the glow stays still.
 - **The big number** is all tokens today, input and output, all agents together.
-- **The line under it** says what is going on: `idle`, `streaming`, `reconnecting`, `reset` or `new day`.
+- **The line under it** says what is going on: `idle`, which agent is streaming, `reconnecting`, `reset` or `new day`.
 - **"vs yesterday by now"** compares today with what yesterday had reached at the same time of day. If it says "vs all of yesterday", the meter does not know that yet, because yesterday was counted by an older version. It then compares with the whole day, so in the morning it will nearly always point down.
 - **The small bars** are the last 14 days that have data. They are squashed a bit so quiet days stay visible next to huge ones. For true proportions, look at the chart in History.
 - **Cost today** and **Requests** are what they say. The small line under the cost is what this month has cost so far, and where it ends up if you keep spending like you did in the last 7 days. One message to an agent can cause many requests, because agents often call the model again after every tool they use.
 - **Tokens / min** adds up the requests that finished in the last 60 seconds. It drops back to 0 when nothing finishes for a minute.
 - **Balance** is the money left in your account, if your provider offers that and you set it up. Under it is roughly how long it will last at your average of the last 7 days. It is an estimate: one unusually busy day can change it.
-- **The three cache cards** show cached input, uncached input and output, each with its tokens and cost. The "Now $..." line is your default model's price at this moment.
+- **Where today's money went** splits today's cost into cached input, new input and output. Tap it to see the tokens behind each part and your default model's prices at this moment. The bar is about cost, not tokens: by tokens it would be nearly one colour, because cached input is most of them.
 - **The bottom row** shows today's tokens per agent.
 
 **History** opens a second view with 7 days, 30 days or everything, a bar per day coloured by agent, and a list of every day. Hover over a bar or touch it to see its numbers.

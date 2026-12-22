@@ -164,7 +164,7 @@ Do not invent extra features. The project is small on purpose.
 | The chip says "vs all of yesterday". | Yesterday was counted before the upgrade to 1.3. | Nothing to do. It fixes itself within a day. |
 | Cost is off by exactly 2x at some hours. | `peak` is set for a provider without peak hours, or missing for one with them. | Fix `pricing.peak`. |
 | Log says `rate=<pricing.name>/...` or `rate=default/...` for a model with its own price. | No `models` key matches that model name. | Add a key that is a substring of the model name. |
-| Cache cards say "Share of tracked input". | Part of today was counted before the upgrade to 1.1. | Nothing to do. It is correct from the next day. |
+| The cost bar says "requests tracked". | Part of today was counted before the upgrade to 1.1. | Nothing to do. It is correct from the next day. |
 | `not up yet (EADDRNOTAVAIL), retrying in 30s` | An address in `hosts` does not exist on this machine yet. | Normal while a VPN connects. If it never stops, the address is wrong. |
 | `lists "0.0.0.0" in hosts` and the meter exits. | A wildcard in `hosts`. | Replace it with the exact address. |
 | 403 with `token meter refused this` | The meter was opened under a public name it does not know, or a website sent the request. | If the name is the user's own, add it to `allowHosts`. |

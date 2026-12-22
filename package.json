@@ -1,6 +1,6 @@
 {
   "name": "token-meter",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "A live token counter for any OpenAI-compatible API. One file, no dependencies.",
   "main": "meter.js",
   "bin": { "token-meter": "meter.js" },
