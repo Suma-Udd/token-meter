@@ -75,6 +75,8 @@ Under the number sits a 14 day strip and a "vs yesterday by now" chip that compa
 
 **The cost bar** shows where today's money went: cached input, new input and output. Tap it for the tokens, the share of your input and the rate in force right now. It is split by cost and not by tokens, because a huge token count is often nearly all cheap cached input.
 
+**Movement always means something.** Digits turn like a real counter, numbers count to their new value, a tile lights up when its number changes, and the name of the working agent shimmers. When nothing happens, nothing moves. If your device is set to reduce motion, everything just appears.
+
 **The history sheet**, opened by tapping History or the strip, has 7 day, 30 day and all time views, five summary cards, a stacked bar chart with a tooltip on every day, and a per day list going back to the day you started.
 
 ![The history sheet](docs/history.png)
@@ -129,7 +131,7 @@ Everything lives in `data/usage-YYYY-MM-DD.json`, one small file per day. Plain 
 | `alerts` | Optional. Messages to your phone. Off unless you add it. See [Phone alerts](#phone-alerts). |
 | `allowHosts` | Optional. Extra names the meter may be opened under, for example `["meter.example.com"]`. Only needed if you put it behind your own domain. See the security note. |
 | `maxRequestMB` | Optional. The largest request the meter accepts, 256 by default. |
-| `agents[]` | One entry per agent. Each needs a unique `id` and a unique `port`. `label` and `color` are what you see. `short` is the two letter tag in the footer. `hosts` is optional, see below. |
+| `agents[]` | One entry per agent. Each needs a unique `id` and a unique `port`. `label` and `color` are what you see. `short` is a two letter tag that is optional and only passed on in the API. `hosts` is optional, see below. |
 
 Up to eight agents. Colours are assigned automatically if you leave `color` out.
 

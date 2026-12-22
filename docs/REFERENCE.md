@@ -119,7 +119,7 @@ Leaving a section out therefore means "use the default", not "turn it off":
 | `agents[].id` | `agent-1`, `agent-2`, ... | Unique. History is stored under it, so treat it as permanent. |
 | `agents[].port` | required | Unique, 1 to 65535. |
 | `agents[].label` | the id | Display name. Safe to change. |
-| `agents[].short` | first two letters of the id, upper case | Tag in the bottom row. Any length works. |
+| `agents[].short` | first two letters of the id, upper case | Short tag, only passed on by `/api/config`. The screen shows `label`. |
 | `agents[].color` | from an eight colour palette, repeating | Use a hex value such as `#0a84ff`. The chart cannot read colour names. |
 | `agents[].hosts` | `["127.0.0.1"]` | Exact listen addresses. |
 
@@ -420,6 +420,7 @@ On load it reads `/api/config`, builds one series per agent, then opens the even
 - **"vs yesterday by now"** uses `yesterdaySoFar`. Without it, it compares with the whole day and says "vs all of yesterday". It shows a percentage, or a multiplier from 10 times upward.
 - **Small bars** are compressed (power 0.55). The history chart is linear.
 - **Who is working.** `busy` holds one entry per agent with a reply in flight, filled by `tick`, `hello` and `heartbeat` and removed by that agent's `reconcile`. The live number adds up their estimates, the line under it names the agent, and its name in the bottom row turns white.
+- **Movement.** `paintCount()` draws the big number as one window per digit. `countTo()` counts every other number to its new value in one shared loop. Both loops stop when they arrive, and the only endless animations (the dot and the agent's name) run while `body` has the class `working`. The build up of the page runs once, and that of the history sheet when it is opened or the range changes. With reduced motion on, `still()` skips all of it. Rule for changes: a movement has to say something, such as a changed value or an agent at work.
 - **Cost bar** is split by `cacheHitCost`, `cacheMissCost` and `outputCost`. If all prices are 0, it is split by tokens and its title says so. Open or closed is kept in `localStorage`.
 - **Rates in the cost bar** are the default model's. With several models in use, they do not explain the cost above them exactly.
 - **Night mode** adds the class `asleep` to `body` 60 seconds after the last tick, reconcile, heartbeat with a reply in flight, or touch. The setting is in `localStorage`, so it belongs to one browser. If the meter cannot be reached, the word `reconnecting` stays visible.
@@ -523,6 +524,7 @@ Where to go for common changes:
 | Add an alert rule | `normalizeAlerts()`, then a check that calls `raise()` |
 | Add something to the day files | `blankTotals()`, `loadToday()`, `dayRow()`. Give a missing value a default. |
 | Add an event | `broadcast()` in the server, `connect()` in the screen |
+| Change how the other numbers count | `countTo()` and `COUNT_TIME` in the screen |
 | Change how the number moves | `ROLL_MIN`, `ROLL_MAX` and `ROLL_PER` in the screen |
 
 After editing `meter.js`, restart the process. There is no hot reload.

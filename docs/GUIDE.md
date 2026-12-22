@@ -107,7 +107,7 @@ Some more things worth knowing:
 From top to bottom:
 
 - **The dot in the corner** pulses while a reply is streaming.
-- **The big number** is all tokens today, input and output, all agents together.
+- **The big number** is all tokens today, input and output, all agents together. Its digits turn like the ones on a real counter.
 - **The line under it** says what is going on: `idle`, which agent is streaming, `reconnecting`, `reset` or `new day`.
 - **"vs yesterday by now"** compares today with what yesterday had reached at the same time of day. If it says "vs all of yesterday", the meter does not know that yet, because yesterday was counted by an older version. It then compares with the whole day, so in the morning it will nearly always point down.
 - **The small bars** are the last 14 days that have data. They are squashed a bit so quiet days stay visible next to huge ones. For true proportions, look at the chart in History.
