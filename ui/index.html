@@ -44,6 +44,7 @@
     border-radius:999px;padding:7px 14px;font-size:12px;letter-spacing:.05em;cursor:pointer;font-weight:600;
     transition:color .2s,border-color .2s,background .2s,transform .1s}
   .fsbtn:active{transform:scale(.96)}
+  .fsbtn.on{color:var(--fg);border-color:rgba(255,255,255,.28);background:rgba(255,255,255,.10)}
   .fsbtn.arm{color:var(--red);border-color:rgba(255,69,58,.5);background:rgba(255,69,58,.12)}
 
   /* ---- hero ---- */
@@ -119,6 +120,8 @@
   .tile.hide{display:none}
   .tile .k{font-size:clamp(9px,1.3vmin,12px);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600}
   .tile .v{font-size:clamp(20px,4.4vmin,40px);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .tile .s{font-size:clamp(10px,1.4vmin,13px);color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.35}
+  .tile .s:empty{display:none}
 
   /* ---- footer ---- */
   .foot{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
@@ -168,6 +171,7 @@
     body{padding:14px}.hero{min-height:100px}.count{font-size:min(12vw,20vh)}
     .sub{margin-top:6px}.spark{display:none}.label{font-size:9px}
     .tile{padding:8px 12px}.tile .v{font-size:20px}.tile .k{font-size:9px}
+    .tile{gap:.15em;padding:6px 12px}.tile .s{font-size:9px;line-height:1.2}
     .usage{margin-top:8px}.usagehead{margin-bottom:5px;font-size:10px}
     .usagecard{padding:8px 12px;border-radius:12px}.usagevalue{margin:4px 0}.usagevalue b{font-size:19px}
     .usagerate{margin-top:3px;font-size:9px}.foot{margin-top:8px}.splitnote{margin-top:4px;font-size:9px}
@@ -180,6 +184,16 @@
     .tiles,.tiles.nobal{grid-template-columns:repeat(2,1fr)}
     .count{font-size:min(17vw,32vh)}
   }
+
+  /* ---- night: once nothing has run for a while, only a dim number is left ---- */
+  .top,.label,.sub,.spark,.tiles,.usage,.foot,.splitnote{transition:opacity .8s ease,visibility .8s}
+  .countwrap{transition:transform 1.2s cubic-bezier(.3,.7,.2,1)}
+  body.asleep{background:#000;overflow:hidden;cursor:none}
+  body.asleep :is(.top,.label,.spark,.tiles,.usage,.foot,.splitnote,.delta),
+  body.asleep:not(.lost) .sub{opacity:0;visibility:hidden}
+  body.asleep .count{color:rgba(245,245,247,.3);text-shadow:none;transition:color 1.2s ease}
+  body.asleep.lost .sub{opacity:.45}
+  body.asleep.lost .trend{display:none}
 
   /* ============ history sheet ============ */
   .sheet{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;
@@ -254,6 +268,7 @@
     <div class="brand"><span class="dot" id="dot"></span><span id="brand">Live Tokens</span></div>
     <div class="actions">
       <button class="fsbtn" id="hist">History</button>
+      <button class="fsbtn" id="night" aria-pressed="false" title="Goes dark when no agent has worked for a minute. Touch to wake it.">Night</button>
       <button class="fsbtn" id="reset">Reset</button>
       <button class="fsbtn" id="fs">Fullscreen</button>
     </div>
@@ -270,10 +285,10 @@
   </div>
 
   <div class="tiles" id="tiles">
-    <div class="tile"><span class="k">Cost today</span><span class="v" id="cost">$0.00</span></div>
+    <div class="tile"><span class="k">Cost today</span><span class="v" id="cost">$0.00</span><span class="s" id="month"></span></div>
     <div class="tile"><span class="k">Requests</span><span class="v" id="reqs">0</span></div>
     <div class="tile"><span class="k">Tokens / min</span><span class="v" id="rate">0</span></div>
-    <div class="tile" id="baltile"><span class="k">Balance</span><span class="v" id="bal">&mdash;</span></div>
+    <div class="tile" id="baltile"><span class="k">Balance</span><span class="v" id="bal">-</span><span class="s" id="left"></span></div>
   </div>
 
   <section class="usage" aria-label="Cache usage today">
@@ -373,6 +388,7 @@
   let target    = 0;     // committed + inFlight
   let shown     = 0;     // currently on screen, tweened toward target
   let todayDate = null;
+  let soFar     = null;  // { date, tokens }: yesterday up to this time of day, null if unknown
 
   // ---- odometer roll ----
   // The hero rolls, it never jumps. Any change of target starts a fresh glide from
@@ -533,11 +549,28 @@
       renderCache(s.today);
     }
     renderRates(s.pricing);
+    if ('yesterdaySoFar' in s) soFar = s.yesterdaySoFar;
+    if (s.month) renderMonth(s.month);
+    if ('daysLeft' in s) renderDaysLeft(s.daysLeft, s.perDay);
     if (typeof s.tokensPerMin === 'number') $('rate').textContent = fmt(s.tokensPerMin);
     if (typeof s.balanceUsd === 'number')   $('bal').textContent  = money(s.balanceUsd);
     // the chip reads the same day bucket the hero does, so it follows every reconcile
     // instead of holding the number the last history fetch happened to catch
     if (hist) renderTrend();
+  }
+
+  function renderMonth(m){
+    const known = typeof m.forecast === 'number';
+    $('month').textContent = !m.cost && !m.forecast ? '' :
+      '$' + m.cost.toFixed(2) + ' this month' + (known ? ', on track for $' + m.forecast.toFixed(m.forecast < 10 ? 2 : 0) : '');
+    $('month').title = known ? 'What is left of the month is counted at your average of the last 7 days' : '';
+  }
+
+  function renderDaysLeft(days, perDay){
+    const n = Math.round(days);
+    $('left').textContent = typeof days !== 'number' ? '' : days < 1 ? 'less than a day left' :
+      days > 365 ? 'over a year left' : 'about ' + n + (n === 1 ? ' day left' : ' days left');
+    $('left').title = typeof days === 'number' ? 'At $' + perDay.toFixed(2) + ' a day, your average of the last 7 days' : '';
   }
 
   // A reconcile corrects the live estimate against official usage. Those diffs are
@@ -560,13 +593,57 @@
 
   function setLive(on){
     $('dot').classList.toggle('live', !!on);
-    if (on) $('sub').textContent = 'streaming';
+    if (on){ $('sub').textContent = 'streaming'; stayAwake(); }
+  }
+
+  // ---- night mode, for a screen on a stand ----
+  // While it is on, the page goes dark a minute after the last sign of work and
+  // comes back when an agent starts or somebody touches it.
+  const SLEEP_AFTER = 60000;
+  let night = false, sleepTimer = null, driftTimer = null;
+  try{ night = localStorage.getItem('night') === '1'; }catch(e){}
+
+  function setNight(on, soon){
+    night = on;
+    try{ localStorage.setItem('night', on ? '1' : '0'); }catch(e){}
+    $('night').classList.toggle('on', on);
+    $('night').setAttribute('aria-pressed', String(on));
+    stayAwake(soon);
+  }
+
+  function stayAwake(ms){
+    clearTimeout(sleepTimer);
+    if (document.body.classList.contains('asleep')){
+      document.body.classList.remove('asleep');
+      clearInterval(driftTimer);
+      document.querySelector('.countwrap').style.transform = '';
+    }
+    if (night) sleepTimer = setTimeout(sleep, ms || SLEEP_AFTER);
+  }
+
+  function sleep(){
+    if ($('sheet').classList.contains('open')){ stayAwake(); return; }
+    window.scrollTo(0, 0);
+    document.body.classList.add('asleep');
+    drift();
+    driftTimer = setInterval(drift, 60000);
+  }
+
+  // Centre the number, a little off and never twice in the same place, so it
+  // cannot burn into a screen that shows it all night.
+  function drift(){
+    const el = document.querySelector('.countwrap'), box = el.parentElement.getBoundingClientRect();
+    const off = (span) => (Math.random() - .5) * span;
+    const x = off(Math.max(0, innerWidth - el.offsetWidth) * .3);
+    const y = innerHeight / 2 - (box.top + el.offsetTop + el.offsetHeight / 2) + off(innerHeight * .12);
+    el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
   }
 
   // ---- SSE feed ----
   function connect(){
     const es = new EventSource('/api/tokens/stream');
     es.addEventListener('hello', (e)=>{
+      document.body.classList.remove('lost');
       const s = JSON.parse(e.data);
       applyTotals(s);
       inFlight = (s.inFlight && s.inFlight.estTokens) || 0;
@@ -582,7 +659,7 @@
       const r = JSON.parse(e.data);
       applyTotals(r);
       inFlight = 0; setTarget();
-      setLive(false);
+      setLive(false); stayAwake();
       $('sub').textContent = 'idle';
       flash(r.sign, r.delta);
       scheduleHistory();
@@ -612,9 +689,10 @@
     es.addEventListener('heartbeat', (e)=>{
       const h = JSON.parse(e.data);
       if (typeof h.tokensPerMin === 'number') $('rate').textContent = fmt(h.tokensPerMin);
+      if (h.inFlight) stayAwake();           // a model can think for minutes without sending text
       if (!h.inFlight){ inFlight = 0; setLive(false); setTarget(); }
     });
-    es.onerror = ()=>{ $('sub').textContent = 'reconnecting'; $('dot').classList.remove('live'); };
+    es.onerror = ()=>{ $('sub').textContent = 'reconnecting'; $('dot').classList.remove('live'); document.body.classList.add('lost'); };
   }
 
   // ---- periodic full sync, for the balance and for drift correction ----
@@ -720,6 +798,10 @@
     let today = (todayDate === key) ? dayTokens(committed) : null;
     if (today === null) today = dayTokens(todayRow);
     if (today === null) today = dayTokens(hist.today);
+    // Yesterday up to this time of day is the fair opponent. A day saved before
+    // the meter kept track of that only has its full total, and the chip says so.
+    if (today !== null && soFar && soFar.date === yKey && dayTokens(soFar) !== null)
+      return { today: today, yest: soFar.tokens, yestDate: yKey, fair: true };
     let yest = dayTokens(yestRow);
     let yestDate = yKey;
     if (yest === null && hist.yesterday){                  // only if the day is missing from the range
@@ -727,7 +809,7 @@
       if (yest !== null && hist.yesterday.date) yestDate = hist.yesterday.date;
     }
     if (today === null || yest === null || !yestDate) return null;
-    return { today: today, yest: yest, yestDate: yestDate };
+    return { today: today, yest: yest, yestDate: yestDate, fair: false };
   }
 
   let trendKind = '';           // what .val is showing: 'pct' | 'mult' | '' (nothing)
@@ -843,11 +925,11 @@
     const p = trendPair();
     if (!p){ hideTrend(t); return; }
 
-    let dir = 'flat', kind = '', value = 0, lbl = 'vs yesterday';
+    let dir = 'flat', kind = '', value = 0, lbl = p.fair ? 'vs yesterday by now' : 'vs all of yesterday';
     if (!p.yest){
       // yesterday was a zero day: a share of zero is undefined, not infinite, so the
       // chip says what happened instead of inventing a percentage
-      if (p.today) { dir = 'up'; lbl = 'up from zero yesterday'; }
+      if (p.today) { dir = 'up'; lbl = p.fair ? 'nothing yet by now yesterday' : 'up from zero yesterday'; }
       else lbl = 'even with yesterday';
     } else {
       const pct   = ((p.today - p.yest) / p.yest) * 100;
@@ -862,7 +944,8 @@
     setTrendValue(parts.val, kind, value);
     swapText(parts.lbl, lbl);
     t.title = 'Today ' + fmt(p.today) + ' tokens against ' + fmt(p.yest) + ' on ' + dayLabel(p.yestDate) +
-              '. Today is still counting, so it is a part day measured against a whole one.';
+              (p.fair ? ' up to the same time of day.'
+                      : '. Today is still counting, so it is a part day measured against a whole one.');
   }
 
   function statCard(k, v, s, cls){
@@ -1049,6 +1132,14 @@
     $('chart').addEventListener('touchstart', showTip, {passive:true});
     $('chart').addEventListener('touchmove',  showTip, {passive:true});
     $('chart').addEventListener('touchend',   ()=>setTimeout(hideTip, 1800));
+
+    // A touch on a dark screen only wakes it. It must not press what was hidden there.
+    document.addEventListener('click', (e)=>{
+      if (document.body.classList.contains('asleep')){ e.stopPropagation(); e.preventDefault(); }
+      stayAwake();
+    }, true);
+    $('night').addEventListener('click', ()=>setNight(!night, 3000));   // soon, so you see what it does
+    setNight(night);
 
     $('hist').addEventListener('click', openSheet);
     $('spark').addEventListener('click', openSheet);

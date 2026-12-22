@@ -109,15 +109,17 @@ From top to bottom:
 - **The dot in the corner** pulses while a reply is streaming.
 - **The big number** is all tokens today, input and output, all agents together.
 - **The line under it** says what is going on: `idle`, `streaming`, `reconnecting`, `reset` or `new day`.
-- **"vs yesterday"** compares today so far with all of yesterday. In the morning it will nearly always point down, since today has only just begun.
+- **"vs yesterday by now"** compares today with what yesterday had reached at the same time of day. If it says "vs all of yesterday", the meter does not know that yet, because yesterday was counted by an older version. It then compares with the whole day, so in the morning it will nearly always point down.
 - **The small bars** are the last 14 days that have data. They are squashed a bit so quiet days stay visible next to huge ones. For true proportions, look at the chart in History.
-- **Cost today** and **Requests** are what they say. One message to an agent can cause many requests, because agents often call the model again after every tool they use.
+- **Cost today** and **Requests** are what they say. The small line under the cost is what this month has cost so far, and where it ends up if you keep spending like you did in the last 7 days. One message to an agent can cause many requests, because agents often call the model again after every tool they use.
 - **Tokens / min** adds up the requests that finished in the last 60 seconds. It drops back to 0 when nothing finishes for a minute.
-- **Balance** is the money left in your account, if your provider offers that and you set it up.
+- **Balance** is the money left in your account, if your provider offers that and you set it up. Under it is roughly how long it will last at your average of the last 7 days. It is an estimate: one unusually busy day can change it.
 - **The three cache cards** show cached input, uncached input and output, each with its tokens and cost. The "Now $..." line is your default model's price at this moment.
 - **The bottom row** shows today's tokens per agent.
 
 **History** opens a second view with 7 days, 30 days or everything, a bar per day coloured by agent, and a list of every day. Hover over a bar or touch it to see its numbers.
+
+**Night** is for a screen that stays on in a dark room. A minute after the last agent has finished, everything disappears except the number, and that turns dim. When an agent starts again, or you touch the screen, it all comes back. The number moves a little every minute so it cannot burn into the display. Tap Night again to turn it off. Every device remembers its own choice.
 
 **Reset** sets today back to zero. It asks you to tap twice. There is no undo, but earlier days are not touched.
 
@@ -189,13 +191,15 @@ Want a coding agent to do all this for you? Tell it: *"Read AGENTS.md and set up
 
 **An old phone as a display.** See [putting the screen on a spare phone](../README.md#putting-the-screen-on-a-spare-phone).
 
+**A message on your phone when money runs low.** The meter can warn you when your balance is nearly used up, or when an agent suddenly spends much more than it normally does. It is off until you set it up, which takes about two minutes with a free app. See [phone alerts](../README.md#phone-alerts).
+
 **A model running on your own computer.** This works too, for example with Ollama. The setup puts all prices at zero, so you only see tokens.
 
 After any change to `meter.config.json`, restart the meter. It only reads the file when it starts.
 
 ## Your data and your key
 
-**What is saved:** token counts, costs and request counts, one small readable file per day in the `data` folder. That is all.
+**What is saved:** token counts, costs and request counts, and how they were spread over the day, one small readable file per day in the `data` folder. If you use alerts, also when the last one was sent.
 
 **What is never saved:** your prompts, the replies and your API key. They pass through the meter's memory on the way and are not written down.
 
@@ -203,7 +207,7 @@ The meter's window also prints one line per counted request, with the time, agen
 
 **Your key** goes from your agent, through the meter, to your provider. The one exception is the balance tile. If you want it, you give the meter a key in an environment variable, and it is only used to ask for your balance.
 
-**Nothing goes anywhere else.** No account, no tracking, and the screen loads nothing from the internet.
+**Nothing goes anywhere else**, unless you turn on alerts. Then the text of each alert, with the agent's name and the amounts, goes to the service you picked. No account, no tracking, and the screen loads nothing from the internet.
 
 To back up your history, copy the `data` folder. To erase it, stop the meter and delete the folder.
 
@@ -222,7 +226,7 @@ Websites you visit are kept out. A page open in your browser cannot reset your c
 
 ## What it does not do
 
-- **It does not limit anything.** It counts spending. It will not stop an agent that spends too much.
+- **It does not limit anything.** It counts spending, and it can warn you. It will not stop an agent that spends too much.
 - **It does not see traffic that skips it.** If an agent still uses the provider's own address, the meter knows nothing about it.
 - **It does not look backwards.** Counting begins when you start using it.
 - **It does not count a reply you stopped.** If you press stop in your agent, the meter hangs up on the provider too, so the rest is not written at your cost. But the provider only reports the token count at the end, so for a stopped reply there is no real number to save. You may still pay for the part that was already done, which makes your bill slightly higher than the meter says.

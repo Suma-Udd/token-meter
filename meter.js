@@ -67,6 +67,9 @@ const DEFAULTS = {
     path: '/user/balance',
     apiKeyEnv: 'TOKEN_METER_API_KEY',
   },
+  // Optional messages to your phone. Off unless the config names an address to
+  // send them to, see normalizeAlerts() for the shape.
+  alerts: null,
   agents: [
     { id: 'agent-a', label: 'Agent A', short: 'A', color: '#0a84ff', port: 8123 },
     { id: 'agent-b', label: 'Agent B', short: 'B', color: '#ff9f0a', port: 8124 },
@@ -167,6 +170,7 @@ function loadConfig() {
     prefix: u.pathname.replace(/\/+$/, ''),
   };
   cfg.pricing = normalizePricing(cfg.pricing);
+  cfg.alerts = normalizeAlerts(cfg.alerts);
 
   if (!Array.isArray(cfg.allowHosts)) die('"allowHosts" has to be a list of names.');
   cfg.allowHosts = new Set(cfg.allowHosts.concat(cfg.ui.host, ...cfg.agents.map((a) => a.hosts))
@@ -174,6 +178,33 @@ function loadConfig() {
   if (!(Number(cfg.maxRequestMB) > 0)) die('"maxRequestMB" has to be a number above 0.');
   cfg.maxRequestBytes = Number(cfg.maxRequestMB) * 1024 * 1024;
   return cfg;
+}
+
+// Where alerts go and when. A rule set to null, false or 0 is off. The address
+// is often a secret by itself, so it can come from the environment, and it is
+// never logged or shown.
+function normalizeAlerts(a) {
+  if (!a) return null;
+  if (typeof a !== 'object' || Array.isArray(a)) die('"alerts" has to be a block with a "url", or null.');
+  const address = a.url || (a.urlEnv && process.env[a.urlEnv]);
+  if (!address) die('"alerts" needs a "url", or a "urlEnv" naming an environment variable that is set.');
+  let url = null;
+  try { url = new URL(address); } catch (e) { /* reported below */ }
+  if (!url || !/^https?:$/.test(url.protocol)) die('the address in "alerts" is not a valid http or https URL.');
+  const rule = (name, fallback) => {
+    if (a[name] === undefined) return fallback;
+    if (!a[name]) return null;
+    if (!(Number(a[name]) > 0)) die('"alerts.' + name + '" has to be a number above 0, or null to turn it off.');
+    return Number(a[name]);
+  };
+  return {
+    url,
+    body:         a.body || null,
+    daysLeft:     rule('daysLeft', 3),
+    balanceBelow: rule('balanceBelow', null),
+    burst:        rule('burst', 4),
+    burstMin:     rule('burstMin', 0.25) || 0,
+  };
 }
 
 /* ---------- pricing ---------- */
@@ -246,7 +277,10 @@ try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* already ther
 
 /* ---------- state ---------- */
 
-function todayStr() { return new Date().toISOString().slice(0, 10); }
+const MINUTE = 60 * 1000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+
+function isoDay(ms) { return new Date(ms).toISOString().slice(0, 10); }
+function todayStr() { return isoDay(Date.now()); }
 
 // Where the tokens and the money went: cached input, uncached input, output.
 // Day files written before this existed have no breakdown. They keep their
@@ -284,6 +318,8 @@ const state = {
   session:       blankTotals(),
   today:         blankTotals(),
   todayDate:     todayStr(),
+  slots:         {},     // today in quarter hours, see addToSlot()
+  slotsFrom:     null,   // set when the first part of today has no slots
   inFlight:      null,   // { agent, model, estTokens } while a turn streams
   lastReconcile: null,   // { agent, sign, delta, official, ts }
   rateWindow:    [],     // [{ t, tokens }] finalized turns, for tokens per minute
@@ -314,6 +350,10 @@ function loadToday() {
         }
       }
       state.today = t;
+      state.slots = readSlots(j.slots);
+      // Saved by a version without slots. What came before now cannot be placed.
+      if (typeof j.slotsFrom === 'string') state.slotsFrom = j.slotsFrom;
+      else if (!j.slots && t.tokens) state.slotsFrom = slotKey(Date.now());
     }
   } catch (e) { /* no file yet, start fresh */ }
 }
@@ -321,7 +361,10 @@ function loadToday() {
 function persist() {
   try {
     fs.writeFileSync(dayFile(),
-      JSON.stringify({ date: state.todayDate, totals: state.today, updated: Date.now() }, null, 2));
+      JSON.stringify({
+        date: state.todayDate, totals: state.today,
+        slots: state.slots, slotsFrom: state.slotsFrom || undefined, updated: Date.now(),
+      }, null, 2));
   } catch (e) { console.error('[meter] persist failed: ' + e.message); }
 }
 
@@ -335,6 +378,8 @@ function rollIfNewDay() {
   state.todayDate     = d;
   state.today         = blankTotals();
   state.session       = blankTotals();
+  state.slots         = {};
+  state.slotsFrom     = null;
   state.rateWindow    = [];
   state.inFlight      = null;
   state.lastReconcile = null;
@@ -425,6 +470,212 @@ function history(limitDays) {
   };
 }
 
+/* ---------- the day in quarter hours ---------- */
+
+// A day total cannot say how much of it was there by noon. So each day also
+// keeps what was counted in every quarter hour, under its UTC start time:
+// { "09:15": { tokens, cost: { <agent id>: dollars } } }. Quiet ones are left out.
+const SLOT = 15 * MINUTE;
+
+function slotKey(ms) { return new Date(Math.floor(ms / SLOT) * SLOT).toISOString().slice(11, 16); }
+
+function addToSlot(tag, tokens, cost) {
+  const k = slotKey(Date.now());
+  const s = state.slots[k] || (state.slots[k] = { tokens: 0, cost: {} });
+  s.tokens += tokens;
+  s.cost[tag] = (s.cost[tag] || 0) + cost;
+}
+
+function readSlots(saved) {
+  const out = {};
+  for (const k of Object.keys(saved || {})) {
+    if (!/^\d\d:\d\d$/.test(k) || !saved[k]) continue;
+    const cost = {};
+    for (const id of IDS) if (saved[k].cost && amount(saved[k].cost[id])) cost[id] = amount(saved[k].cost[id]);
+    out[k] = { tokens: amount(saved[k].tokens), cost };
+  }
+  return out;
+}
+
+// A finished day, or null if it was never saved or has no slots.
+function readPastDay(date) {
+  try {
+    const j = JSON.parse(fs.readFileSync(dayFile(date), 'utf8'));
+    if (!j.slots) return null;
+    return { tokens: amount(j.totals.tokens), slots: readSlots(j.slots), from: j.slotsFrom || null };
+  } catch (e) { return null; }
+}
+
+let yesterdayCache = { date: null, day: null };
+
+// What yesterday had reached at this time of day, or null if nobody knows.
+// Counted back from the full total, so a day that got its slots halfway through
+// can still answer for the rest of it.
+function yesterdaySoFar() {
+  const date = isoDay(Date.parse(state.todayDate) - DAY);
+  if (yesterdayCache.date !== date) yesterdayCache = { date, day: readPastDay(date) };
+  const y = yesterdayCache.day;
+  const now = Date.now(), key = slotKey(now);
+  if (!y || (y.from && key <= y.from)) return null;
+  let later = 0;
+  for (const k of Object.keys(y.slots)) {
+    if (k > key) later += y.slots[k].tokens;
+    else if (k === key) later += y.slots[k].tokens * (1 - (now % SLOT) / SLOT);
+  }
+  return { date, tokens: Math.max(0, Math.round(y.tokens - later)) };
+}
+
+/* ---------- pace and forecast ---------- */
+
+const PACE_DAYS = 7;
+
+// Dollars per day over the last week including today so far, and where the
+// month is heading at that pace. No pace until one earlier day exists.
+function spending() {
+  const now = Date.now(), midnight = Date.parse(state.todayDate);
+  const past = scanHistoryFiles().filter((d) => d.date < state.todayDate);
+  const costSince = (date) => past.reduce((s, d) => s + (d.date >= date ? d.cost : 0), state.today.cost);
+
+  // A day without a file was a day without spending, so it counts as zero.
+  const fullDays = past.length ? Math.min(PACE_DAYS, Math.round((midnight - Date.parse(past[0].date)) / DAY)) : 0;
+  const perDay = fullDays
+    ? costSince(isoDay(midnight - fullDays * DAY)) / (fullDays + (now - midnight) / DAY)
+    : null;
+
+  const month = state.todayDate.slice(0, 7);
+  const cost = costSince(month + '-01');
+  const monthEnd = Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 1);
+  return { perDay, month: { month, cost, forecast: perDay === null ? null : cost + perDay * (monthEnd - now) / DAY } };
+}
+
+// How long the balance lasts at that pace. Prices are in dollars, so a balance
+// in another currency gets no answer rather than a wrong one.
+function daysLeft(bal, perDay) {
+  if (!perDay || bal.balanceUsd === null || (bal.currency && bal.currency !== 'USD')) return null;
+  return Math.max(0, bal.balanceUsd) / perDay;
+}
+
+/* ---------- alerts, optional ---------- */
+
+const ALERT_FILE = path.join(DATA_DIR, 'alerts.json');
+const BURST_DAYS = 14;        // how far back "normal" looks
+const BURST_MIN_HOURS = 10;   // busy hours needed before anything can be unusual
+
+let alertLog = {};            // { <rule>: { on, at } }, saved so a restart does not repeat one
+let recentCosts = [];         // [{ t, tag, cost }] of the last hour
+let normalCache = { date: null, byAgent: {} };
+
+function dollars(n) { return '$' + n.toFixed(2); }
+
+// Plain text by default, which is what ntfy takes. With a "body" in the config,
+// that is sent as JSON instead, with {message} filled in.
+function sendAlert(message) {
+  const A = CFG.alerts;
+  const fill = (v) => {
+    if (typeof v === 'string') return v.split('{message}').join(message);
+    if (Array.isArray(v)) return v.map(fill);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]));
+    return v;
+  };
+  const body = A.body ? JSON.stringify(fill(A.body)) : message;
+  const headers = A.body ? { 'content-type': 'application/json' } : { 'content-type': 'text/plain; charset=utf-8', 'title': 'Token Meter' };
+  headers['content-length'] = Buffer.byteLength(body);
+  return new Promise((resolve, reject) => {
+    const r = (A.url.protocol === 'https:' ? https : http).request(A.url, { method: 'POST', headers }, (resp) => {
+      resp.resume();
+      if (resp.statusCode >= 200 && resp.statusCode < 300) resolve();
+      else reject(new Error('the service answered ' + resp.statusCode));
+    });
+    r.on('error', reject);
+    r.setTimeout(10000, () => r.destroy(new Error('timed out')));
+    r.end(body);
+  });
+}
+
+// One message when a rule starts to apply, then silence until it has stopped
+// applying and `gap` has passed. A failed send is tried again after 5 minutes.
+async function raise(rule, applies, gap, message) {
+  const a = alertLog[rule] || (alertLog[rule] = { on: false, at: 0 });
+  const now = Date.now();
+  if (!applies) {
+    if (a.on) { a.on = false; saveAlertLog(); }
+    return;
+  }
+  if (a.on || now - a.at < gap || now - (a.triedAt || 0) < 5 * MINUTE) return;
+  a.triedAt = now;
+  try {
+    await sendAlert(message);
+    a.on = true; a.at = now;
+    saveAlertLog();
+    console.log('[meter] ' + new Date().toISOString() + ' alert sent: ' + message);
+  } catch (e) { console.error('[meter] alert not sent, ' + (e.code || e.message) + '. It said: ' + message); }
+}
+
+function saveAlertLog() {
+  const out = {};
+  for (const k of Object.keys(alertLog)) out[k] = { on: alertLog[k].on, at: alertLog[k].at };
+  try { fs.writeFileSync(ALERT_FILE, JSON.stringify(out, null, 2)); }
+  catch (e) { console.error('[meter] could not save alerts.json: ' + e.message); }
+}
+
+function loadAlertLog() {
+  try {
+    const j = JSON.parse(fs.readFileSync(ALERT_FILE, 'utf8'));
+    for (const k of Object.keys(j)) alertLog[k] = { on: j[k].on === true, at: amount(j[k].at) };
+  } catch (e) { /* none sent yet */ }
+}
+
+// What an agent normally costs in an hour in which it works: the middle one of
+// its busy hours over the last two weeks. Null while there are too few.
+function normalHour(id) {
+  if (normalCache.date !== state.todayDate) {
+    const hours = {};
+    for (const a of IDS) hours[a] = {};
+    for (let i = 1; i <= BURST_DAYS; i++) {
+      const date = isoDay(Date.parse(state.todayDate) - i * DAY);
+      const day = readPastDay(date);
+      if (!day) continue;
+      for (const k of Object.keys(day.slots)) {
+        for (const a of Object.keys(day.slots[k].cost)) {
+          const h = date + k.slice(0, 2);
+          hours[a][h] = (hours[a][h] || 0) + day.slots[k].cost[a];
+        }
+      }
+    }
+    const byAgent = {};
+    for (const a of IDS) {
+      const costs = Object.values(hours[a]).sort((x, y) => x - y);
+      byAgent[a] = costs.length >= BURST_MIN_HOURS ? costs[Math.floor(costs.length / 2)] : null;
+    }
+    normalCache = { date: state.todayDate, byAgent };
+  }
+  return normalCache.byAgent[id];
+}
+
+function checkBursts() {
+  const A = CFG.alerts;
+  if (!A || !A.burst) return;
+  recentCosts = recentCosts.filter((e) => e.t > Date.now() - HOUR);
+  for (const a of AGENTS) {
+    const normal = normalHour(a.id);
+    const cost = recentCosts.reduce((s, e) => s + (e.tag === a.id ? e.cost : 0), 0);
+    raise('burst:' + a.id, normal !== null && cost >= A.burstMin && cost > normal * A.burst, 6 * HOUR,
+      a.label + ' spent ' + dollars(cost) + ' in the last hour. A normal busy hour is ' + dollars(normal || 0) + '.');
+  }
+}
+
+async function checkBalance() {
+  const A = CFG.alerts;
+  if (!A || !(A.daysLeft || A.balanceBelow)) return;
+  const bal = await getBalance();
+  if (bal.balanceUsd === null) return;               // unknown is not low
+  const perDay = spending().perDay;
+  const days = daysLeft(bal, perDay);
+  const low = (A.balanceBelow && bal.balanceUsd < A.balanceBelow) || (A.daysLeft && days !== null && days < A.daysLeft);
+  await raise('balance', !!low, DAY, 'Your balance is down to ' + bal.balanceUsd.toFixed(2) + ' ' + (bal.currency || 'USD') + '.' +
+    (days === null ? '' : ' That is ' + (days < 1 ? 'less than a day' : 'about ' + days.toFixed(1) + ' days') + ' at ' + dollars(perDay) + ' a day.'));
+}
+
 /* ---------- SSE fan out ---------- */
 
 const clients = new Set();
@@ -467,7 +718,9 @@ function addUsage(tag, usage, model, when) {
     const a = bucket.byAgent[tag];
     if (a) { a.tokens += total; a.cost += cost; a.requests += 1; addBreakdown(a); }
   }
+  addToSlot(tag, total, cost);
   state.rateWindow.push({ t: Date.now(), tokens: total });
+  if (CFG.alerts) { recentCosts.push({ t: Date.now(), tag, cost }); checkBursts(); }
   return { prompt, completion, total, cacheHit, cost, band: priced.band, pricedAs: priced.pricedAs };
 }
 
@@ -789,10 +1042,14 @@ function meterState() {
   // The rate in force right now, in dollars per single token, so anyone
   // looking at the screen can check a cost by hand.
   const now = priceFor('', new Date());
+  const { perDay, month } = spending();
   return {
     session:       state.session,
     today:         state.today,
     todayDate:     state.todayDate,
+    yesterdaySoFar: yesterdaySoFar(),
+    perDay,
+    month,
     inFlight:      state.inFlight,
     lastReconcile: state.lastReconcile,
     tokensPerMin:  tokensPerMin(),
@@ -815,6 +1072,8 @@ function doReset() {
   // Zero everything but keep today's date, so it does not trigger a day roll.
   state.session       = blankTotals();
   state.today         = blankTotals();
+  state.slots         = {};
+  state.slotsFrom     = null;
   state.rateWindow    = [];
   state.inFlight      = null;
   state.lastReconcile = null;
@@ -881,9 +1140,10 @@ async function uiRouter(req, res) {
 
   if (url === '/api/tokens' && req.method === 'GET') {
     rollIfNewDay();
-    let balanceUsd = null;
-    try { balanceUsd = (await getBalance()).balanceUsd; } catch (e) { /* the balance is optional */ }
-    return json(res, 200, Object.assign({}, meterState(), { balanceUsd }));
+    let bal = { balanceUsd: null };
+    try { bal = await getBalance(); } catch (e) { /* the balance is optional */ }
+    const s = meterState();
+    return json(res, 200, Object.assign(s, { balanceUsd: bal.balanceUsd, daysLeft: daysLeft(bal, s.perDay) }));
   }
 
   if (url === '/api/tokens/history' && req.method === 'GET') {
@@ -934,7 +1194,17 @@ function listenExtra(handler, port, host, name) {
   server.listen(port, host, () => console.log('[meter] ' + name + ' on http://' + host + ':' + port));
 }
 
+// node meter.js --test-alert sends one message and stops, without opening a port.
+if (process.argv.includes('--test-alert')) {
+  if (!CFG.alerts) die('there is no "alerts" block in the config.');
+  sendAlert('Test from Token Meter. Alerts reach you here.').then(
+    () => { console.log('[meter] test alert sent, check your phone.'); process.exit(0); },
+    (e) => die('test alert not sent: ' + (e.code || e.message)));
+  return;
+}
+
 loadToday();
+loadAlertLog();
 
 for (const a of AGENTS) {
   for (const host of a.hosts) {
@@ -956,5 +1226,12 @@ if (CFG.ui.host !== '127.0.0.1' && CFG.ui.host !== 'localhost') {
 setInterval(() => { rollIfNewDay(); persist(); }, 10000);
 setInterval(() => broadcast('heartbeat',
   { t: Date.now(), tokensPerMin: tokensPerMin(), inFlight: state.inFlight }), 15000);
+
+if (CFG.alerts) {
+  console.log('[meter] alerts go to ' + CFG.alerts.url.hostname);
+  const check = () => { checkBursts(); checkBalance().catch((e) => console.error('[meter] balance check failed: ' + e.message)); };
+  check();
+  setInterval(check, 5 * MINUTE);
+}
 
 process.on('uncaughtException', (e) => console.error('[meter] uncaught: ' + (e && e.stack ? e.stack : e)));

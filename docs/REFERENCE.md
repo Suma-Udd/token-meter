@@ -5,7 +5,7 @@ Everything needed to install, configure, debug or change Token Meter without rea
 - Doing a fresh install for a user? Follow the checklist in [AGENTS.md](../AGENTS.md) and come back here for detail.
 - Explaining it to a person? Use the [plain guide](GUIDE.md).
 
-Describes version 1.2.0. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
+Describes version 1.3.0. Functions are referred to by name, not line number. If this file and the code disagree, the code is right and this file needs a fix.
 
 1. [Facts to hold on to](#1-facts-to-hold-on-to)
 2. [Files](#2-files)
@@ -47,6 +47,7 @@ Describes version 1.2.0. Functions are referred to by name, not line number. If 
 | `meter.config.example.json` | Example config with DeepSeek's price table. |
 | `meter.config.json` | The user's config. Gitignored, never commit it. |
 | `data/usage-YYYY-MM-DD.json` | One file per UTC day. Gitignored, never commit it. |
+| `data/alerts.json` | Which alerts were sent and when. Only exists with alerts on. |
 | `install/token-meter.service` | systemd user unit template with placeholder paths. |
 | `AGENTS.md` | Install checklist for coding agents. |
 | `docs/` | This file, the plain guide and the screenshots. |
@@ -62,13 +63,15 @@ Environment variables:
 
 `HTTP_PROXY` and `HTTPS_PROXY` are not used.
 
+`node meter.js --test-alert` sends one alert and exits without opening a port. It is safe to run next to a running meter.
+
 ## 3. Startup
 
 1. `loadConfig()` reads and checks the config. Any problem prints one line and exits with code 1.
 2. `data/` is created if it is missing.
 3. `loadToday()` restores today's totals from today's file.
 4. Each agent port opens, then the screen port.
-5. Two timers start: save and check for a new day every 10 seconds, send a heartbeat every 15 seconds.
+5. Two timers start: save and check for a new day every 10 seconds, send a heartbeat every 15 seconds. With alerts on, a third one checks the alert rules every 5 minutes.
 
 A healthy start looks like this:
 
@@ -110,6 +113,7 @@ Leaving a section out therefore means "use the default", not "turn it off":
 | `pricing` | DeepSeek | See [Pricing](#7-pricing). `null` prices everything at zero. |
 | `balance.path` | `"/user/balance"` | Requested relative to `upstream.url`. |
 | `balance.apiKeyEnv` | `"TOKEN_METER_API_KEY"` | The **name** of an environment variable, not the key. |
+| `alerts` | `null` | See [Alerts](#alerts). Off unless set. |
 | `allowHosts` | `[]` | Extra names accepted in the `Host` header. See [Security model](#13-security-model). |
 | `maxRequestMB` | `256` | Largest request body. A larger one gets a 413. |
 | `agents[].id` | `agent-1`, `agent-2`, ... | Unique. History is stored under it, so treat it as permanent. |
@@ -125,6 +129,15 @@ Details that catch people out:
 - `0.0.0.0`, `::`, `*` and an empty string are refused in `hosts`, in every spelling (`0`, `::0` and so on).
 - The wizard stops at eight agents. `meter.js` has no limit, but colours repeat after eight.
 - The wizard makes each `id` from the agent's name. Two agents with the same name, or two names without any Latin letters or digits, get the same id, and the meter then refuses to start. Edit the `id` values by hand.
+
+### Alerts
+
+`alerts` needs `url`, or `urlEnv` with the name of an environment variable. The other keys are `daysLeft` (3), `balanceBelow` (off), `burst` (4), `burstMin` (0.25) and `body` (none). `null`, `false` or 0 turns a rule off. `url` wins if both are set. A bad address stops the meter at startup, with a message that does not print the address.
+
+- **Balance rule** (`checkBalance()`), every 5 minutes: `daysLeft` from [Pace and forecast](#pace-and-forecast) is under `daysLeft`, or the balance is under `balanceBelow`. A balance that cannot be read changes nothing.
+- **Burst rule** (`checkBursts()`), after every counted request: an agent's cost in the last 60 minutes is at least `burstMin` and more than `burst` times `normalHour()`. That is the median cost of the clock hours in which the agent spent anything, over the 14 days before today. With fewer than 10 such hours the rule is silent. The 60 minutes live in memory, so a restart empties them.
+- **Repeats** (`raise()`): one message when a rule starts to apply. The next only after it has stopped applying, and not within 24 hours for the balance or 6 hours for a burst. A failed send is tried again after 5 minutes.
+- **Format** (`sendAlert()`): a `POST` with the message as plain text and a `Title` header, which is what ntfy expects. With `body`, that object is sent as JSON and `{message}` is filled in wherever it appears. Any 2xx answer counts as sent. Redirects are not followed.
 
 ### Changing an agent id
 
@@ -239,6 +252,8 @@ Keys are plain substrings, so keep them specific. `"mini"` would also match a mo
 | `session` | Totals since the process started, the last reset or the last midnight, whichever is newest. |
 | `today` | Totals for the current UTC day. |
 | `todayDate` | `YYYY-MM-DD`. |
+| `slots` | Today per quarter hour, see below. |
+| `slotsFrom` | Set if the first part of today has no slots, otherwise `null`. |
 | `inFlight` | `{ agent, model, estTokens }` while a reply streams, otherwise `null`. |
 | `lastReconcile` | The most recently counted request. |
 | `rateWindow` | Requests that finished in the last 60 seconds, for tokens per minute. |
@@ -261,15 +276,37 @@ Keys are plain substrings, so keep them specific. `"mini"` would also match a mo
       "coder": { "tokens": 1100000, "cost": 0.0777, "requests": 1, "breakdown": { "...": "same shape" } }
     }
   },
+  "slots": {
+    "12:00": { "tokens": 1100000, "cost": { "coder": 0.0777 } }
+  },
   "updated": 1797854400000
 }
 ```
+
+`slots` holds what was counted in each quarter hour, under its UTC start time. Quarter hours without a request are left out. Files from before 1.3 have none. A day that was upgraded halfway also has `slotsFrom`, the quarter hour in which slots began.
 
 `breakdown` has its own `requests` and `tokens` because files from version 1.0 have no breakdown. When those two differ from the totals, the screen says the split covers only part of the day.
 
 **Editing files by hand.** Stop the meter first. Today's file is overwritten from memory within 10 seconds. A file that cannot be read is skipped without a message, and if it is today's, the day starts again from zero.
 
 **History.** `history(n)` scans the day files, caches the scan for 20 seconds, then puts the live `today` on top. `n` counts days **that have a file**, not calendar days. If the meter was off for a week, "last 7 days" reaches further back.
+
+**Same time yesterday.** `yesterdaySoFar()` takes yesterday's total and subtracts the slots after the current time of day, with the running quarter hour counted in proportion. It returns `null` if yesterday has no slots, or if they began later in the day than now.
+
+### Pace and forecast
+
+`spending()` works out both numbers from the day files plus today:
+
+```
+perDay   = cost of the last 7 full days and today / (7 + the part of today that has passed)
+forecast = cost this month + perDay * days left in the month
+daysLeft = balance / perDay
+```
+
+- With less than 7 days of history, the days since the first file are used. With no earlier day, `perDay`, `forecast` and `daysLeft` are `null`.
+- A day without a file counts as a day without spending.
+- `daysLeft` is `null` if the balance is not in dollars, because prices are.
+- Months are UTC, like days. A reset removes that day's cost from all three.
 
 **Day roll.** `rollIfNewDay()` runs every 10 seconds, when a request arrives, when one is counted, and when totals or history are read. It saves the finished day, zeroes `today` and `session`, writes the new file and sends `dayroll`.
 
@@ -288,7 +325,7 @@ On the screen port:
 | GET | `/api/tokens/stream` | The [event stream](#10-event-stream). |
 | POST | `/api/tokens/reset` | Zeroes today. **No undo.** |
 
-On every agent port, and on the screen port too: `GET /meter/state`, `GET /meter/history`, `GET /meter/stream`, `POST /meter/reset`. They match the routes above, except that `/meter/state` has no balance.
+On every agent port, and on the screen port too: `GET /meter/state`, `GET /meter/history`, `GET /meter/stream`, `POST /meter/reset`. They match the routes above, except that `/meter/state` has no balance and no `daysLeft`.
 
 Both resets answer 403 if the request has an `Origin` header that does not match its `Host`. `curl` sends no `Origin`, so it works as before.
 
@@ -304,6 +341,9 @@ Both resets answer 403 if the request has an `Origin` header that does not match
     "byAgent": { "coder": { "tokens": 1100000, "cost": 0.0777, "requests": 1, "breakdown": {} } }
   },
   "todayDate": "2026-12-21",
+  "yesterdaySoFar": { "date": "2026-12-20", "tokens": 900000 },
+  "perDay": 0.0812,
+  "month": { "month": "2026-12", "cost": 1.64, "forecast": 2.49 },
   "inFlight": null,
   "lastReconcile": {
     "agent": "coder", "sign": "+", "delta": 99967,
@@ -315,9 +355,12 @@ Both resets answer 403 if the request has an `Origin` header that does not match
   },
   "tokensPerMin": 1100000,
   "pricing": { "name": "deepseek-flash", "band": "offpeak", "hit": 3e-9, "miss": 1.5e-7, "out": 6e-7 },
-  "balanceUsd": null
+  "balanceUsd": null,
+  "daysLeft": null
 }
 ```
+
+`yesterdaySoFar`, `perDay` and `month.forecast` can be `null`, see [section 8](#8-state-storage-and-the-day-roll).
 
 `pricing` is the **default** price at this moment. It is not the price of the last request. For that, see `lastReconcile.official`.
 
@@ -374,9 +417,10 @@ On load it reads `/api/config`, builds one series per agent, then opens the even
 
 - **Big number** = saved total for today + the current estimate. It glides to each new value in 0.4 to 3 seconds: 0.4 plus one second per 25,000 tokens of change.
 - **Glow.** Only when `delta` is at least 500 tokens **and** at least 0.5% of today's total. A long reply that was not streamed can glow green too, since its `delta` is its whole output.
-- **"vs yesterday"** looks up both days by date. It shows a percentage, or a multiplier from 10 times upward.
+- **"vs yesterday by now"** uses `yesterdaySoFar`. Without it, it compares with the whole day and says "vs all of yesterday". It shows a percentage, or a multiplier from 10 times upward.
 - **Small bars** are compressed (power 0.55). The history chart is linear.
 - **Rate lines on the cache cards** show the default model's price. With several models in use, they do not explain the cost above them exactly.
+- **Night mode** adds the class `asleep` to `body` 60 seconds after the last tick, reconcile, heartbeat with a reply in flight, or touch. The setting is in `localStorage`, so it belongs to one browser. If the meter cannot be reached, the word `reconnecting` stays visible.
 - **Wake lock** needs a secure context in browsers: `localhost` or https. It does nothing on a phone that opens `http://<lan address>`.
 
 Editing `ui/index.html` only needs a page reload.
@@ -452,7 +496,8 @@ There is no login on any port. Access is controlled by which address each port l
 | Streams without a usage chunk are not counted. | The total is too low for providers that ignore `include_usage`. |
 | Only `/chat/completions` is counted. | No Anthropic Messages API and no OpenAI Responses API. |
 | Holidays are not modelled. | DeepSeek treats Chinese public holidays as off peak, so cost is slightly too high on those days. |
-| No budget or limit. | The meter only measures. |
+| No limit. | The meter measures and can send alerts. It never stops a request. |
+| Alerts only know metered traffic. | `daysLeft` is too high if something else uses the same balance. |
 
 ## 15. Changing the code
 
@@ -473,6 +518,7 @@ Where to go for common changes:
 | Support another usage format | `addUsage()`, `parseSSELine()`, and `isChat` in `forward()` |
 | Support another balance format | `getBalance()` |
 | Add a config key | `DEFAULTS`, `loadConfig()`, then `setup.js` and the example file. Add it to `publicConfig()` only if the screen needs it, since anyone who can open the screen can read that. |
+| Add an alert rule | `normalizeAlerts()`, then a check that calls `raise()` |
 | Add something to the day files | `blankTotals()`, `loadToday()`, `dayRow()`. Give a missing value a default. |
 | Add an event | `broadcast()` in the server, `connect()` in the screen |
 | Change how the number moves | `ROLL_MIN`, `ROLL_MAX` and `ROLL_PER` in the screen |
@@ -560,4 +606,6 @@ Worth checking after a change:
 - hanging up in the middle of a stream closes the request at the provider, and `requests` does not go up
 - a reset with `-H 'Origin: https://example.com'` gets a 403, and the Reset button still works
 - with `/v1` in `upstream.url`, the provider never receives `/v1/v1/`
+- with a day file from yesterday, `yesterdaySoFar` matches a hand count of its slots
+- with `alerts.url` pointing at a small local server, each alert arrives once, and not again after a restart
 - the screen has no console errors and no sideways scrolling at phone width

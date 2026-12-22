@@ -71,13 +71,17 @@ If your client insists on appending `/v1` itself, that is fine. Both `http://127
 
 **The main screen** is one big number: tokens today. It rolls up while a response streams, then settles on the exact official count the moment the provider reports it. The roll is timed to the size of the change, so a small correction glides in under half a second and a big batch takes a couple of seconds instead of jumping. If the official count differs meaningfully from the live estimate, the number gets a brief green or red halo. Tiny corrections just ease in.
 
-Under the number sits a 14 day strip and a "vs yesterday" chip that counts and turns its arrow as today catches up. Four tiles carry cost today, request count, tokens per minute, and your account balance if your provider exposes one.
+Under the number sits a 14 day strip and a "vs yesterday by now" chip that compares today with what yesterday had reached at the same time of day. Four tiles carry cost today with the month so far and where it is heading, request count, tokens per minute, and your account balance with roughly how many days it will last, if your provider exposes one.
 
 **The cache cards** split today's usage three ways: cache hits, cache misses and output. Each card shows the tokens, its share of your input, what it cost, and the rate in force right now. This is usually the most useful part of the screen, because it shows that a huge token count can be mostly cheap cached input.
 
 **The history sheet**, opened by tapping History or the strip, has 7 day, 30 day and all time views, five summary cards, a stacked bar chart with a tooltip on every day, and a per day list going back to the day you started.
 
 ![The history sheet](docs/history.png)
+
+**Night** is for a screen on a stand. When no agent has worked for a minute, everything goes dark except a dim number. It comes back when an agent starts or when you touch it. Each screen remembers its own setting.
+
+**Phone alerts**, off by default, message you when the balance is running out or an agent suddenly spends far more than usual. See [Phone alerts](#phone-alerts).
 
 **Reset** takes two taps, so a stray touch cannot wipe your count.
 
@@ -122,6 +126,7 @@ Everything lives in `data/usage-YYYY-MM-DD.json`, one small file per day. Plain 
 | `upstream.url` | Your provider's base URL, the one you are replacing. A path like `/v1` on the end is fine. |
 | `pricing` | What each part of a request costs. See below. |
 | `balance` | Optional. Set to `null` to hide the balance tile. |
+| `alerts` | Optional. Messages to your phone. Off unless you add it. See [Phone alerts](#phone-alerts). |
 | `allowHosts` | Optional. Extra names the meter may be opened under, for example `["meter.example.com"]`. Only needed if you put it behind your own domain. See the security note. |
 | `maxRequestMB` | Optional. The largest request the meter accepts, 256 by default. |
 | `agents[]` | One entry per agent. Each needs a unique `id` and a unique `port`. `label` and `color` are what you see. `short` is the two letter tag in the footer. `hosts` is optional, see below. |
@@ -170,6 +175,43 @@ node meter.js
 
 This is the only situation in which the meter reads your key, and it is entirely optional. Set `"balance": null` and the tile disappears.
 
+### Phone alerts
+
+The meter can message you about two things:
+
+- **The balance is running out.** By default when it will last less than 3 days at your average of the last 7 days. This needs the balance tile to work.
+- **An agent is spending far more than usual.** By default when its last hour cost more than 4 times its normal busy hour, and at least $0.25. The meter learns what is normal from the last two weeks, so this one stays quiet until it has seen the agent work in about 10 different hours.
+
+The easiest way is [ntfy](https://ntfy.sh), a free app that needs no account. Install it, subscribe to a topic with a long name nobody would guess, and add the same topic here:
+
+```json
+"alerts": { "url": "https://ntfy.sh/some-long-name-nobody-guesses" }
+```
+
+Then send yourself a test:
+
+```bash
+node meter.js --test-alert
+```
+
+Restart the meter once it arrives. Anyone who knows the topic name can read the alerts, so treat it like a password.
+
+| Key | What it does |
+| --- | --- |
+| `url` | Where to send the message. |
+| `urlEnv` | Instead of `url`: the name of an environment variable that holds the address. |
+| `daysLeft` | Alert when the balance will last fewer days than this. 3 by default. |
+| `balanceBelow` | Alert when the balance is below this many dollars. Off by default. |
+| `burst` | How many times its normal busy hour an agent has to spend. 4 by default. |
+| `burstMin` | An hour cheaper than this never triggers it. 0.25 dollars by default. |
+| `body` | For services that want JSON. `{message}` is replaced with the text. |
+
+Set `daysLeft` or `burst` to `null` to turn that alert off.
+
+With `body` it works with most chat apps too. Discord takes a webhook address and `"body": { "content": "{message}" }`. A Telegram bot takes `https://api.telegram.org/bot<token>/sendMessage` and `"body": { "chat_id": "<your chat id>", "text": "{message}" }`.
+
+You get one message when something starts, not one every minute. The balance alert comes at most once a day, the spending one at most every 6 hours per agent. A message contains the agent's name and the amounts, never prompts or keys.
+
 ## Keeping it running
 
 **Linux, as a user service**
@@ -213,7 +255,7 @@ The meter has no authentication of any kind. That is deliberate for something me
 - Traffic to the meter is plain http. On one machine that does not matter. Between two machines, use a network that encrypts it, such as Tailscale.
 - Websites you visit cannot use the meter behind your back. A reset only works from the meter's own screen or from a program like `curl`, and the meter only answers to local names and addresses. If you open it through your own domain, add the name to `allowHosts`.
 - The meter does not need your API key for chat traffic. It forwards the caller's own `Authorization` header untouched and never writes it anywhere.
-- Nothing leaves your machine except the requests your agent was making anyway.
+- Nothing leaves your machine except the requests your agent was making anyway, and the balance request and alerts if you turn those on.
 
 ## How it works
 
@@ -270,6 +312,10 @@ It will read your existing agent config, work out which base URL to change, writ
 **The screen says "cannot reach the meter".** The page loaded from a stale tab or from a file, not from the meter. Open `http://localhost:8125` directly.
 
 **Nothing shows in history.** History is built from `data/usage-*.json`. It fills in as days pass. On day one you will only see today.
+
+## Upgrading from 1.2
+
+Pull, then restart the meter. Your config and history keep working. The meter now also saves when during the day tokens were counted. Days saved before the upgrade do not have that, so the chip says "vs all of yesterday" until there is a yesterday it can compare fairly. That takes a day at most.
 
 ## Upgrading from 1.1
 
